@@ -6,11 +6,48 @@ import numpy as np
 
 from src import robot, steering
 from src.delivery import Delivery, PRESETS
-from src.fleet import BUFFER
+from src.fleet import BUFFER, clear
 from src.delivery_video import summary_lines
 
 
 class DeliveryTests(unittest.TestCase):
+    def test_relabel_keeps_current_leg_without_redirecting_independent_cart(self):
+        images = np.zeros((40, 28, 28), dtype=np.uint8)
+        with patch("src.delivery.reader", return_value=(None, images, None)), \
+                patch("src.digits.address", side_effect=[12, 24, 21]):
+            f = Delivery(steering.load(), coordinated=False)
+            for _ in range(12):
+                f.advance()
+            self.assertFalse(clear(f.positions()[0], f.racks))
+            active = f.jobs[0].path[0]
+            other_path = list(f.jobs[1].path)
+            f.relabel(0, (38, 5))
+            self.assertEqual(f.jobs[0].path[0], active)
+            self.assertEqual(f.jobs[0].path[-1], robot.BAYS[21])
+            self.assertEqual(f.jobs[1].path, other_path)
+
+    def test_rejected_change_preserves_orders_paths_and_docks(self):
+        images = np.zeros((40, 28, 28), dtype=np.uint8)
+        with patch("src.delivery.reader", return_value=(None, images, None)), \
+                patch("src.digits.address", side_effect=[12, 24, 24, 21]):
+            f = Delivery(steering.load())
+            for _ in range(12):
+                f.advance()
+            order = f.orders[0]
+            paths = [list(job.path) for job in f.jobs]
+            colors = f.model.geom_rgba.copy()
+            for duplicate in (True, False):
+                if not duplicate:
+                    # Pose too close to the first shelf to continue the active leg.
+                    x, y, w, _ = f.racks[0]
+                    f.carts[0].xpos[:2] = (x + w + .35, y)
+                with self.assertRaises(ValueError):
+                    f.relabel(0, (35, 4) if duplicate else (38, 5))
+                self.assertIs(f.orders[0], order)
+                self.assertEqual(f.jobs[0].goal, robot.BAYS[12])
+                self.assertEqual([job.path for job in f.jobs], paths)
+                np.testing.assert_array_equal(f.model.geom_rgba, colors)
+
     def test_seed_two_recovers_from_mutual_yield(self):
         # Keep the real preset routes and physics without requiring an MNIST download.
         images = np.zeros((36, 28, 28), dtype=np.uint8)
@@ -73,6 +110,25 @@ class DeliveryTests(unittest.TestCase):
                          ("mnist.onnx", "t10k-images-idx3-ubyte.gz", "t10k-labels-idx1-ubyte.gz")),
                      "Run the delivery demo once to cache MNIST and the ONNX model")
 class RealDeliveryTests(unittest.TestCase):
+    def test_relabel_inside_shelf_margin(self):
+        pilot = steering.load()
+        for steps in (12, 20, 30, 40):
+            with self.subTest(steps=steps):
+                f = Delivery(pilot)
+                for _ in range(steps):
+                    f.advance()
+                self.assertFalse(clear(f.positions()[0], f.racks))
+                active = f.jobs[0].path[0]
+                f.relabel(0, (38, 5))
+                self.assertEqual(f.jobs[0].path[0], active)
+                self.assertEqual(f.jobs[0].path[-1], robot.BAYS[21])
+                self.assertGreater(f.model.geom("dock21").rgba[1], f.model.geom("dock12").rgba[1])
+                while f.result == "Running":
+                    f.advance()
+                self.assertEqual(f.result, "Complete")
+                self.assertEqual(f.evaluation()["delivery_result"], "Correct")
+                self.assertGreaterEqual(f.minimum, BUFFER)
+
     def test_wrong_valid_bay_is_a_misdelivery(self):
         f = Delivery(steering.load(), pairs=((2, 247), (35, 4)))
         self.assertEqual(f.jobs[0].goal, robot.BAYS[12])

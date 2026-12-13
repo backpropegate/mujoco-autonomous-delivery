@@ -1,7 +1,7 @@
 """Shared MuJoCo world for independently dispatched, MLP-steered carts."""
 from copy import deepcopy
 from dataclasses import dataclass
-from itertools import combinations
+from itertools import combinations, pairwise
 import math
 from pathlib import Path
 import xml.etree.ElementTree as ET
@@ -23,6 +23,8 @@ CASES = {
 DT = .1  # coordination interval, seconds
 SPEED = steering.LIMITS[0]
 BUFFER = .82  # centre-to-centre spacing, including braking margin
+# Existing leg only: 0.334 m swept cart radius plus ~10 cm tracking margin.
+EXIT_CLEARANCE = .44
 LOOKAHEAD = 3.0
 LIMIT = 45.
 COLOURS = ["#037f79", "#cc5922", "#6654bd", "#2563af"]
@@ -63,15 +65,26 @@ def route(start, goal, boxes=RACKS):
     return robot.waypoints(start, robot.plan(boxes, start, goal))
 
 
+def parked_cart(point):
+    """Allow space for braking and waypoint tolerance after planner inflation."""
+    half = BUFFER + .18 - robot.CLEARANCE
+    return (*point, half, half)
+
+
 def closest(delta, velocity, horizon=LOOKAHEAD):
     """Closest predicted centre separation under constant relative velocity."""
     t = max(0., min(horizon, -(delta @ velocity) / max(velocity @ velocity, 1e-9)))
     return math.hypot(*(delta + t*velocity))
 
 
+def in_bounds(point):
+    x, y = point
+    return abs(x) <= 2.95 and abs(y) <= 2.3
+
+
 def clear(point, racks):
     x, y = point
-    return (abs(x) <= 2.95 and abs(y) <= 2.3 and
+    return (in_bounds(point) and
             all(abs(x-a) >= w+robot.CLEARANCE or abs(y-b) >= h+robot.CLEARANCE
                 for a, b, w, h in racks))
 
@@ -140,12 +153,40 @@ class Fleet:
         job = self.jobs[index]
         start = self.carts[index].xpos[:2]
         path = route(start, goal, self.racks)
+        if not path and job.path and in_bounds(start) and not clear(start, self.racks):
+            # Tracking error can put the measured pose just inside the planning
+            # margin. Keep the active target only if the entire leg clears the
+            # cart footprint. Plan every new segment with full shelf padding.
+            via = job.path[0]
+            obstacles = robot.padded_rectangles(self.racks, EXIT_CLEARANCE)
+            if not any(robot.crosses(start, via, rect) for rect in obstacles):
+                onward = route(via, goal, self.racks)
+                if onward or via == goal:
+                    path = [via, *onward]
         if not path:
             raise ValueError("No clear path from the current position")
+        if self.delivery and self.coordinated and goal != job.goal:
+            self.avoid_new_dock(index, goal)
         job.goal, job.path = goal, path
         job.detour = job.waiting = False
         if self.result == "Complete":
             self.result = "Running"
+
+    def avoid_new_dock(self, index, goal):
+        """Try a detour before another cart enters a lane the new order will block."""
+        dock = parked_cart(goal)
+        region, = robot.padded_rectangles([dock], robot.CLEARANCE)
+        for i, other in enumerate(self.jobs):
+            if i == index or not other.path:
+                continue
+            start = self.carts[i].xpos[:2]
+            if not any(robot.crosses(a, b, region) for a, b in pairwise([start, *other.path])):
+                continue
+            alternate = route(start, other.goal, self.racks + [dock])
+            if alternate and all(in_bounds(point) for point in alternate):
+                other.path = alternate
+                other.detour = True
+                other.reroutes += 1
 
     def pass_right(self, i, j, p):
         """Replace stale intermediate targets with a clear route via the passing lane."""
@@ -202,9 +243,7 @@ class Fleet:
                 moving, stopped = self.jobs[a], self.jobs[b]
                 # A temporary yield clears naturally. Route around parked carts.
                 if not stopped.waiting and not moving.detour:
-                    # Include the waypoint switch tolerance as well as the conflict buffer.
-                    half = BUFFER + .18 - robot.CLEARANCE
-                    boxes = self.racks + [(*p[b], half, half)]
+                    boxes = self.racks + [parked_cart(p[b])]
                     path = route(p[a], moving.goal, boxes)
                     if path:
                         moving.path, moving.detour = path, True

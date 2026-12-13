@@ -56,10 +56,14 @@ def crosses(a, b, rect):
     return lo < hi
 
 
+def padded_rectangles(boxes, margin):
+    return [((x-w-margin, x+w+margin), (y-h-margin, y+h+margin))
+            for x, y, w, h in boxes]
+
+
 def plan(boxes, start, goal):
     """Dijkstra on visible pairs of expanded shelf corners, start and goal."""
-    rects = [((x-w-CLEARANCE, x+w+CLEARANCE), (y-h-CLEARANCE, y+h+CLEARANCE))
-             for x, y, w, h in boxes]
+    rects = padded_rectangles(boxes, CLEARANCE)
     corners = [(x, y) for xs, ys in rects for x in xs for y in ys if abs(x) <= 2.95]
     queue = [(0., start, [])]
     visited = set()
