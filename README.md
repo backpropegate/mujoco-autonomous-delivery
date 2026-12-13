@@ -1,82 +1,10 @@
-# Fleet lab · 複数台の配送ロボット
-
-This branch runs **2–4 carts in the original MuJoCo warehouse**. Each cart receives its own two-digit handwritten label. The same ONNX CNN as the notebook reads both digits, selects one of eight numbered bays and supplies the goal for Dijkstra and MLP steering. The other carts are moving obstacles. The single-robot submission remains on [main](https://github.com/backpropegate/mujoco-autonomous-delivery/tree/main).
-
-## Run the experiment
-
-Use the Python 3.12 virtual environment described below. First use downloads the same checksum-verified MNIST test data and CNN as the notebook. Cached files are reused. Use the Japanese fonts and OpenGL setup below. Run these commands from the repository root on the experiment branch.
-
-```powershell
-# Windows
-.\.venv\Scripts\python.exe -m src.fleet_lab
-```
-
-```bash
-# Linux
-.venv/bin/python -m src.fleet_lab
-```
-
-Open **http://127.0.0.1:8765/** in one tab on the same machine. If you still have the earlier server running, start this version with `--port 8866` and use **http://127.0.0.1:8866/**. The local server runs one simulation and advances it only when the browser requests a step. Stop the server with Ctrl+C.
-
-- Select 2, 3 or 4 carts. **再生** runs the simulation. **一時停止** pauses it. **0.1 秒進む** advances one coordination interval. **待機 / 再開** controls an individual cart.
-- The two fields per cart are **MNIST image indices** (0–9999). Try changing A to 38 and 5 in the two-cart preset and press **読取**. The CNN predicts bay 21 and the planner recalculates the route. Invalid or duplicate destinations leave the last accepted order intact. Changing the fleet size restores the preset.
-- Edit **SEED** and press **初期化** to rebuild the warehouse. Switch **協調なし / 協調あり** to repeat the same orders and shelf layout without or with coordination. The simulator uses ground-truth poses for coordination. It limits the straight-line forecast to the next waypoint in this warehouse.
-- The original camera, floor, parcel carts, shelf generator and docks come from the single-cart implementation. Green bays are the CNN predictions. The letters and colored trails identify the carts.
-
-### Replay the delivery comparison
-
-Run `python -m src.fleet_lab --export` with the virtual environment active. Open **outputs/fleet_replay.html** offline to switch between the six recordings or play **outputs/fleet_delivery.mp4**. The video is 1280×720 at 20 fps, with driving shown at 2×. [Measured results](docs/fleet_delivery.csv) are regenerated in `outputs/fleet_delivery.csv`. Times below are simulated seconds.
-
-| Carts | Shelf seed | CNN predictions | Independent | Coordinated |
-|---|---:|---|---|---|
-| 2 | 10 | 12, 24 | Contact at 9.78 s | All arrived in 21.9 s |
-| 3 | 15 | 12, 14, 24 | Contact at 5.01 s | All arrived in 20.8 s |
-| 4 | 16 | 11, 13, 21, 23 | All arrived in 16.4 s | All arrived in 16.4 s |
-
-These are selected demonstrations. Other layouts can cause deadlock or contact, particularly when carts need to pass in narrow aisles. A run ends on contact or after 45 simulated seconds. The CNN recognizes digits only. The same frozen MLP steers each cart, with a separate rule-based coordinator that can yield or change waypoints.
-
-## Optional traffic tests without labels
-
-Use `python -m src.fleet_lab --traffic` for the earlier schematic interface. These stress tests use direct coordinates and a separate fixed layout. Their results are independent of the CNN delivery comparison.
-
-- Choose **Crossing**, **Head-on**, **Shuttle** (two robots) or **Junction** (three or four). Press **Run**. The striped shuttle follows a fixed track and never yields.
-- Select a robot on the map or by name, then click open floor to change its destination. Racks have a clearance margin. Keep destinations at least 82 cm apart.
-- **Hold / Release** stops or resumes one cart. **Pause** freezes the world. Try holding A near the middle of Crossing at 6 seconds and watch B route around it.
-- Switch between **Independent** and **Coordinated** to restart from identical initial conditions. Solid lines show sampled positions, dashed lines show the current plan, and rings mark goals. The map is a schematic of the physics simulation.
-
-## What changes when coordination is enabled?
-
-Both modes use the same [MLP weights](models/steering.pt), Dijkstra planner and maximum 4 m waypoint spacing. The MLP only receives distance and relative bearing to a waypoint. It commands speed and turning at 100 Hz. It cannot see traffic or learn online.
-
-The [coordinator](src/fleet.py) reads simulated poses at 10 Hz. It estimates closest approach from intended directions and nominal speeds over 3 seconds for carts and 4.5 seconds for the shuttle. It can pause a cart, insert right-side passing points or replan around a parked cart. Crossing conflicts use cart order when either cart can yield. Contact checks include wheels and run every 2 ms. A run ends at first contact, after 45 simulated seconds, or when all carts have stopped within 15 cm of their goals.
-
-### Reproduce the traffic tests
-
-With the virtual environment active, run:
-
-```bash
-python -m src.fleet_lab --traffic --export --variants 10
-python -m unittest discover -s tests -v
-```
-
-The traffic export writes a standalone **outputs/traffic_replay.html** with the four preset comparisons and **outputs/fleet.csv** with every trial. The offline replay supports scrubbing and switching modes. Live dispatch requires the Python server. Without `--variants`, only the four presets run.
-
-| Preset | Carts | Independent, first contact | Coordinated, all arrived |
-|---|---:|---:|---:|
-| Crossing | 2 | 5.03 s | 16.5 s |
-| Head-on | 2 | 6.78 s | 16.2 s |
-| Shuttle | 2 | 3.59 s | 17.6 s |
-| Junction | 4 | 4.78 s | 18.3 s |
-
-[Recorded trials](docs/fleet.csv) include 10 variations per preset (seeds 1000–1009). Each start and goal coordinate changes by up to 8 cm, with shuttle speed sampled from 0.38–0.65 m/s instead of the default 0.5 m/s. Both modes use the same perturbations. All 44 coordinated runs completed and all 44 independent runs made contact. Minimum center distance is sampled every 0.1 s and at termination. Yield time sums the waiting intervals across robots.
-
-These deliberately conflicting cases were used to tune the rules. They do not establish a general success rate. The controller assumes known positions and simple motion. Arbitrary redirects or holds can still cause collisions or deadlock, particularly in the shuttle lane.
-
----
-
 # 手書き数字認識と模倣学習による自律配送ロボット
 
 [main.ipynb](main.ipynb) を上から実行すると、荷物を載せた二輪台車が、手書きの 2 桁の番号に対応する配送区画へ走ります。CNN が宛先を読み、模倣学習で訓練した小さなニューラルネットワーク（MLP）が走行中の操舵を担当します。実機や GPU、API キーは不要です。荷物を載せたまま停止するところまでを配送とします。
+
+単独配送 5 回と直線通路の比較に続き、同じ CNN と MLP で 2・3・4 台の同時配送を試します。協調なしでは 3 条件中 1 条件、協調ありでは 3 条件すべてで全車が到着しました。[実験結果](docs/fleet_delivery.csv) と [日本語レポート](docs/report_ja.html) を参照してください。
+
+Run [main.ipynb](main.ipynb) to render the full 2:56.3 submission. The first 1:39.1 covers single-cart deliveries and steering. Six fleet runs follow, comparing the same orders with and without coordination. For interactive control, run `python -m src.fleet_lab` after setup.
 
 ## セットアップ
 
@@ -106,7 +34,11 @@ MUJOCO_GL=egl .venv/bin/python -m jupyter lab main.ipynb
 .\.venv\Scripts\python.exe -m jupyter nbconvert --to notebook --execute main.ipynb --output-dir outputs --output main_executed.ipynb --ExecutePreprocessor.kernel_name=physical_ai_2 --ExecutePreprocessor.timeout=600
 ```
 
-Linux では上のコマンド先頭の Python を `MUJOCO_GL=egl .venv/bin/python` に置き換えます。出力先は `outputs/demo.mp4`（1280×720、20 fps、走行は 2 倍速と明記）、`outputs/run*.png` です。再実行で同名ファイルを更新します。実行済みノートブックを outputs 内で開く場合は動画ファイルを直接再生してください。
+Linux では上のコマンド先頭の Python を `MUJOCO_GL=egl .venv/bin/python` に置き換えます。再実行すると `outputs/` 内の同名ファイルを更新します。
+
+- `demo.mp4` は提出用の全編（2 分 56.3 秒、1280×720、20 fps、走行は 2 倍速）です。1 分 39.1 秒から複数台の実験が始まります。
+- `single_delivery.mp4` は単独配送と直線通路の比較、`fleet_delivery.mp4` は複数台の実験です。`fleet_delivery.csv` の開始時刻は後者に対応します。
+- 両動画と CSV の生成後、`python -m src.submission` で全編とレポート用の `trio_*.png` を再生成できます。単独走行は全編をそのまま使い、複数台の各走行前の静止画だけを 1 秒ずつ短縮します。
 
 ## 伝票から走行まで
 
@@ -114,7 +46,7 @@ Linux では上のコマンド先頭の Python を `MUJOCO_GL=egl .venv/bin/pyth
 2. [src/robot.py](src/robot.py) は [台車と床のモデル](src/robot.xml) に配送区画と 4〜7 台の棚を追加します。棚の位置と寸法は乱数で決め、重なる配置や横断できない配置は再抽選します。
 3. 車体の大きさと旋回時のずれを考慮し、各棚を平面上で四方に 48 cm 拡張します。出発点、拡張した棚の角、予測された区画の中心のうち、直線で結べる点をつなぎ、ダイクストラ法でグラフ上の最短経路を求めます。経路の各直線区間が **4 m 以下** になるように等分します。元の角と配送先を残すので経路の形は変わりません。棚は静止しており、未知の障害物の検出は行いません。
 4. [src/steering.py](src/steering.py) の MLP が、次の目標点までの距離と方位誤差の sin・cos を入力として、10 ms ごとに前進速度と旋回速度を推論します。速度を範囲内（0〜0.35 m/s、±1.55 rad/s）に制限し、左右の車輪速度に換算します。経由点の切り替えと到着時の停止はルールで行います。MLP の走行中に従来制御へ切り替える機能はありません。
-5. [src/video.py](src/video.py) はシミュレーションの 0.1 秒ごとの姿勢を 20 fps で描画します。全走行に「2倍速再生」と表示し、時計はシミュレーション時間を示します。配送中の右の棒は速度指令を表し、旋回の正方向は左です。最後に同じ MLP で 15 m の通路を走る様子を上下で比較します。上はゴールを直接指定し、下は 3.75 m 間隔で目標を設定します。接触した時点でその映像を止めます。
+5. [src/video.py](src/video.py) はシミュレーションの 0.1 秒ごとの姿勢を 20 fps で描画します。全走行に「2倍速再生」と表示し、時計はシミュレーション時間を示します。配送中の右の棒は速度指令を表し、旋回の正方向は左です。単独走行の最後に同じ MLP で 15 m の通路を走る様子を上下で比較します。上はゴールを直接指定し、下は 3.75 m 間隔で目標を設定します。接触した時点でその映像を止めます。
 
 ## 操舵モデルの学習と評価
 
@@ -162,6 +94,80 @@ MLP がゴールを直接目指すと 14.5 m と 15 m で棚に接触しまし�
 
 正解ラベルは走行後の照合にだけ使います。予測が正しく、棚に接触せず 45 秒以内に区画中心から 15 cm 以内で停止すれば成功です。5 例の結果から一般の認識精度は推定できません。
 
+## Fleet lab · 複数台の配送ロボット
+
+The interactive experiment runs **2–4 carts in the original MuJoCo warehouse**. Each cart receives its own two-digit handwritten label. The same ONNX CNN as the notebook reads both digits, selects one of eight numbered bays and supplies the goal for Dijkstra and MLP steering. The other carts are moving obstacles.
+
+### Run the experiment
+
+Use the Python 3.12 virtual environment described above. First use downloads the same checksum-verified MNIST test data and CNN as the notebook. Cached files are reused. Use the Japanese fonts and OpenGL setup above. Run these commands from the repository root.
+
+```powershell
+# Windows
+.\.venv\Scripts\python.exe -m src.fleet_lab
+```
+
+```bash
+# Linux
+.venv/bin/python -m src.fleet_lab
+```
+
+Open **http://127.0.0.1:8765/** in one tab on the same machine. If you still have the earlier server running, start this version with `--port 8866` and use **http://127.0.0.1:8866/**. The local server runs one simulation and advances it only when the browser requests a step. Stop the server with Ctrl+C.
+
+- Select 2, 3 or 4 carts. **再生** runs the simulation. **一時停止** pauses it. **0.1 秒進む** advances one coordination interval. **待機 / 再開** controls an individual cart.
+- The two fields per cart are **MNIST image indices** (0–9999). Try changing A to 38 and 5 in the two-cart preset and press **読取**. The CNN predicts bay 21 and the planner recalculates the route. Invalid or duplicate destinations leave the last accepted order intact. Changing the fleet size restores the preset.
+- Edit **SEED** and press **初期化** to rebuild the warehouse. Switch **協調なし / 協調あり** to repeat the same orders and shelf layout without or with coordination. The simulator uses ground-truth poses for coordination. It limits the straight-line forecast to the next waypoint in this warehouse.
+- The original camera, floor, parcel carts, shelf generator and docks come from the single-cart implementation. Green bays are the CNN predictions. The letters and colored trails identify the carts.
+
+### Replay the delivery comparison
+
+Run `python -m src.fleet_lab --export` with the virtual environment active. Open **outputs/fleet_replay.html** offline to switch between the six recordings or play **outputs/fleet_delivery.mp4**. The video is 1280×720 at 20 fps, with driving shown at 2×. [Measured results](docs/fleet_delivery.csv) are regenerated in `outputs/fleet_delivery.csv`. Times below are simulated seconds.
+
+| Carts | Shelf seed | CNN predictions | Independent | Coordinated |
+|---|---:|---|---|---|
+| 2 | 10 | 12, 24 | Contact at 9.78 s | All arrived in 21.9 s |
+| 3 | 15 | 12, 14, 24 | Contact at 5.01 s | All arrived in 20.8 s |
+| 4 | 16 | 11, 13, 21, 23 | All arrived in 16.4 s | All arrived in 16.4 s |
+
+These are selected demonstrations. Other layouts can cause deadlock or contact, particularly when carts need to pass in narrow aisles. A run ends on contact or after 45 simulated seconds. The CNN recognizes digits only. The same frozen MLP steers each cart, with a separate rule-based coordinator that can yield or change waypoints.
+
+### Optional traffic tests without labels
+
+Use `python -m src.fleet_lab --traffic` for the earlier schematic interface. These stress tests use direct coordinates and a separate fixed layout. Their results are independent of the CNN delivery comparison.
+
+- Choose **Crossing**, **Head-on**, **Shuttle** (two robots) or **Junction** (three or four). Press **Run**. The striped shuttle follows a fixed track and never yields.
+- Select a robot on the map or by name, then click open floor to change its destination. Racks have a clearance margin. Keep destinations at least 82 cm apart.
+- **Hold / Release** stops or resumes one cart. **Pause** freezes the world. Try holding A near the middle of Crossing at 6 seconds and watch B route around it.
+- Switch between **Independent** and **Coordinated** to restart from identical initial conditions. Solid lines show sampled positions, dashed lines show the current plan, and rings mark goals. The map is a schematic of the physics simulation.
+
+### What changes when coordination is enabled?
+
+Both modes use the same [MLP weights](models/steering.pt), Dijkstra planner and maximum 4 m waypoint spacing. The MLP only receives distance and relative bearing to a waypoint. It commands speed and turning at 100 Hz. It cannot see traffic or learn online.
+
+The [coordinator](src/fleet.py) reads simulated poses at 10 Hz. It estimates closest approach from intended directions and nominal speeds over 3 seconds for carts and 4.5 seconds for the shuttle. It can pause a cart, insert right-side passing points or replan around a parked cart. Crossing conflicts use cart order when either cart can yield. Contact checks include wheels and run every 2 ms. A run ends at first contact, after 45 simulated seconds, or when all carts have stopped within 15 cm of their goals.
+
+### Reproduce the traffic tests
+
+With the virtual environment active, run:
+
+```bash
+python -m src.fleet_lab --traffic --export --variants 10
+python -m unittest discover -s tests -v
+```
+
+The traffic export writes a standalone **outputs/traffic_replay.html** with the four preset comparisons and **outputs/fleet.csv** with every trial. The offline replay supports scrubbing and switching modes. Live dispatch requires the Python server. Without `--variants`, only the four presets run.
+
+| Preset | Carts | Independent, first contact | Coordinated, all arrived |
+|---|---:|---:|---:|
+| Crossing | 2 | 5.03 s | 16.5 s |
+| Head-on | 2 | 6.78 s | 16.2 s |
+| Shuttle | 2 | 3.59 s | 17.6 s |
+| Junction | 4 | 4.78 s | 18.3 s |
+
+[Recorded trials](docs/fleet.csv) include 10 variations per preset (seeds 1000–1009). Each start and goal coordinate changes by up to 8 cm, with shuttle speed sampled from 0.38–0.65 m/s instead of the default 0.5 m/s. Both modes use the same perturbations. All 44 coordinated runs completed and all 44 independent runs made contact. Minimum center distance is sampled every 0.1 s and at termination. Yield time sums the waiting intervals across robots.
+
+These deliberately conflicting cases were used to tune the rules. They do not establish a general success rate. The controller assumes known positions and simple motion. Arbitrary redirects or holds can still cause collisions or deadlock, particularly in the shuttle lane.
+
 ## ライセンス
 
 本プロジェクト独自のコード、ノートブック、資料、操舵モデルの重み（`models/steering.pt`）には [MIT ライセンス](LICENSE) を適用します。MNIST データ、外部の数字認識モデル、依存ライブラリには各配布元の利用条件が適用されます。
@@ -176,7 +182,7 @@ MLP がゴールを直接目指すと 14.5 m と 15 m で棚に接触しまし�
 
 ## レポートの再出力（任意）
 
-[日本語レポート原稿](docs/report_ja.html) はクラウド実測値を記載しています。ノートブック実行後に開くと outputs の画像が表示されます。実験条件を変えた場合は表と本文も更新してください。PDF は Linux で Noto Sans CJK JP と WeasyPrint 70.0 を使用して作成しました（動画生成には不要）。
+[日本語レポート原稿](docs/report_ja.html) はクラウド実測値を記載しています。ノートブックの第 6 節まで実行すると、単独走行と 3 台の比較画像が揃います。追加の交差試験は [全 88 走行の記録](docs/fleet.csv) に基づきます。実験条件を変えた場合は表と本文も更新してください。PDF は Linux で Noto Sans CJK JP と WeasyPrint 70.0 を使用して作成しました（動画生成には不要）。
 
 ```bash
 .venv/bin/python -m pip install weasyprint==70.0

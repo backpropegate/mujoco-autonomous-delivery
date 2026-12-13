@@ -195,7 +195,7 @@ def export(trials, folder=Path("outputs"), *, pilot):
         raise RuntimeError("Incomplete 15 m comparison")
 
     folder.mkdir(exist_ok=True)
-    path = folder / "demo.mp4"
+    path = folder / "single_delivery.mp4"
     writer = ffmpeg.write_frames(str(path), SIZE, fps=FPS, codec="libx264",
                                  pix_fmt_out="yuv420p", output_params=["-movflags", "+faststart"])
     writer.send(None)

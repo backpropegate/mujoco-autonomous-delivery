@@ -3,15 +3,15 @@
 <meta charset="utf-8">
 <title>手書き数字認識と模倣学習による自律配送ロボット</title>
 <style>
-@page {size: A4; margin: 17mm 18mm 16mm;
+@page {size: A4; margin: 14mm 16mm 15mm;
  @bottom-left {content: "PHYSICAL AI     /     応用 2     最終課題"; color:#496275; font: 9pt "Noto Sans CJK JP"}
- @bottom-right {content: counter(page) "   /   2"; font: 10pt sans-serif; color:#037b70}}
-body {margin:0; font: 10.5pt/1.74 "Noto Sans CJK JP", Meiryo,sans-serif; color:#102436}
+ @bottom-right {content: counter(page) "   /   " counter(pages); font: 10pt sans-serif; color:#037b70}}
+body {margin:0; font: 10pt/1.48 "Noto Sans CJK JP", Meiryo,sans-serif; color:#102436}
 header {font-weight:bold; color:#00766c; letter-spacing:1px; border-top:4px solid; padding-top:3mm}
 h1 {font-size:18pt; margin:3mm 0; line-height:1.45}
-h2 {font-size:14pt; margin:5mm 0 1mm; color:#00766c}
+h2 {font-size:14pt; margin:3.5mm 0 1mm; color:#00766c}
 p {margin:0 0 2mm}
-figure {margin:4mm 0 1mm}
+figure {margin:2.5mm 0 1mm}
 img {width:100%; display:block}
 figcaption,small {font-size:9pt; color:#425e6f; display:block; margin-top:1.5mm}
 section+section {break-before:page}
@@ -19,16 +19,20 @@ section+section {break-before:page}
 b {color:#00766c}
 table {width:100%; border-collapse:collapse; font-size:10pt; text-align:center; margin:3mm 0 1mm}
 th {color:white; background:#173748}
-th,td {padding:1.2mm 1mm; border-bottom:1px solid #c9dada}
+th,td {padding:.65mm 1mm; border-bottom:1px solid #c9dada}
 tr:nth-child(odd) td {background:#eff8f7}
 .pair {display:flex; justify-content:space-between}
 .pair figure {width:49%}
-footer {border-top:1px solid #b5cbd7;margin-top:5mm;padding-top:1mm}
+section:first-of-type figure {width:87%;margin:3mm auto}
+section+section p {font-size:9.8pt}
+section+section h2 {margin-top:2.2mm}
+section+section table {margin-top:2mm}
+footer {border-top:1px solid #b5cbd7;margin-top:3mm;padding-top:1mm}
 </style>
 <section>
 <header>01　目的と実装　 /　 MuJoCo × ONNX Runtime × PyTorch</header>
 <h1>手書き数字認識と模倣学習による自律配送ロボット</h1>
-<p>手書きの伝票を読んで荷物を運ぶ二輪台車を MuJoCo で作った。棚の位置が変わっても経路を計算し直せるようにし、従来の操舵方法を小さなニューラルネットワークが再現できるか検証した。指定区画で荷物を載せたまま停止すれば配送完了とした。</p>
+<p>手書き伝票の読取結果をそのまま配送に使えるか確かめるため、荷物を運ぶ二輪台車を MuJoCo で作った。棚の配置に応じて経路を選び、従来の制御器から学んだ操舵で指定区画まで走る。さらに、同じ倉庫で複数台が同時に走るとき、互いの進路を予測して接触を避けられるかを調べた。</p>
 <figure><img src="../outputs/run2_mid.png" alt="24 番へ走行する台車と MLP の速度指令">
 <figcaption>図 1　伝票の 24 を認識し、緑の区画へ走行中。右側の棒は前進と旋回の指令値を示す。</figcaption></figure>
 <h2>伝票の読み取りと台車の操舵</h2>
@@ -36,19 +40,16 @@ footer {border-top:1px solid #b5cbd7;margin-top:5mm;padding-top:1mm}
 <p><b>認識　</b>MNIST のテスト画像を 2 枚並べて伝票を作った。左右の枠を学習済み CNN で別々に読み、十の位と一の位を組み合わせる。11〜14、21〜24 の 8 区画以外なら出発しない。</p>
 <p><b>経路探索　</b>4〜7 台の棚をランダムに配置した。車体が通れるように各棚を地図上で四方に 48 cm 広げた。出発点、棚の角、配送先のうち直進できる点を結び、ダイクストラ法でグラフ上の最短経路を求めた。各直線区間を 4 m 以下になるよう等分した。</p>
 <p><b>操舵　</b>次の目標点までの距離と方位誤差の sin・cos を多層パーセプトロン（MLP）に入力し、毎秒 100 回、前進速度と旋回速度を予測する。速度の制限、左右の車輪速度への換算、経由点の切り替えと到着時の停止はルールで行う。</p>
+<h2>操舵の学習と複数台の協調</h2>
+<p>従来の制御器で 16 回走行し、入力と速度指令の組を 34,492 例集めた。走行中に少ない大きな方位誤差も学べるよう、距離と角度を変えた 8,192 例を加え、計 42,684 例で MLP（3 → 32 → 32 → 2）を 60 エポック学習した。</p>
+<p>複数台でも同じ MLP を使い、別のルールで協調させた。毎秒 10 回、各車の位置と進行予定から次の目標点までの接近を最長 3 秒先まで予測し、必要に応じて待機や迂回を指示した。</p>
 <footer><small>使用モデル　ONNX Model Zoo, MNIST-8（学習済み CNN）<br>画像出典　Y. LeCun, C. Cortes, C. J. C. Burges, MNIST database, test set.</small></footer>
 </section>
 <section>
 <header>02　走行実験　 /　 Linux・Python 3.12・CPU 推論</header>
-<h1>従来の制御器から操舵を学ぶ</h1>
-<h2>工夫した点</h2>
-<p>従来の制御器で 16 回走行し、入力と速度指令の組を 34,492 例集めた。順調な走行では向きが大きくずれた例が少ないため、距離と角度を変えてさらに 8,192 例の指令を求めた。計 42,684 例で MLP（3 → 32 → 32 → 2）を 60 エポック学習した。</p>
-<div class="pair">
-<figure><img src="../outputs/run1.png" alt="12 番で停止"><figcaption>図 2　4 台の棚を避けて 12 番へ。</figcaption></figure>
-<figure><img src="../outputs/run5.png" alt="23 番で停止"><figcaption>図 3　棚の間を横切り 23 番へ。</figcaption></figure>
-</div>
-<h2>文字認識から停止までの実行結果</h2>
-<p>配送実験は全 5 回を MLP で操舵した。正しい宛先を読み、棚に接触せずに 45 秒以内に中心から 15 cm 以内で停止すれば成功とした。</p>
+<h1>単独配送と複数台の協調走行</h1>
+<h2>単独配送は 5 回とも成功</h2>
+<p>手書きの宛先を正しく読み、棚に接触せず 45 秒以内に指定区画の中心から 15 cm 以内で停止すれば成功とした。表の時間はシミュレーション内の経過時間で、動画の走行場面はすべて 2 倍速である。</p>
 <table>
 <tr><th>回</th><th>シード</th><th>棚</th><th>正解 → 予測</th><th>走行時間</th><th>中心との距離</th><th>判定</th></tr>
 <tr><td>1</td><td>10</td><td>4 台</td><td>12 → 12</td><td>19.1 秒</td><td>9.6 cm</td><td>成功</td></tr>
@@ -57,9 +58,23 @@ footer {border-top:1px solid #b5cbd7;margin-top:5mm;padding-top:1mm}
 <tr><td>4</td><td>16</td><td>6 台</td><td>14 → 14</td><td>15.9 秒</td><td>9.6 cm</td><td>成功</td></tr>
 <tr><td>5</td><td>35</td><td>6 台</td><td>23 → 23</td><td>21.7 秒</td><td>9.6 cm</td><td>成功</td></tr>
 </table>
-<small>表はシミュレーション内の経過時間。提出動画の走行シーンは全て 2 倍速で再生。</small>
-<h2>操舵の比較と限界</h2>
-<p>目的地を直接指定し、従来制御と MLP を比較した。倉庫 40 条件と、狭いゲートやスラロームなど 7 種類の 84 条件では、両方式とも全て到着した。通行不可の 4 条件では経路探索の段階で発進を見送った。</p>
-<p>幅 1.04 m、長さ 12.5〜15 m の直線通路 6 条件を調べた。従来制御は全て到着したが、MLP はゴールを直接指定すると 14.5 m と 15 m で棚に接触した。同じ重みで経由点の間隔を 4 m 以下にすると全て到着した。棚は既知で静止しており、動く障害物は未検証である。</p>
+<h2>長い直線では経由点を追加</h2>
+<p>宛先を直接指定した倉庫 40 条件と、狭いゲートやスラロームなど 7 種類の 84 条件では、従来制御と MLP の両方がすべて到着した。通行不可の 4 条件では経路探索の段階で発進を見送った。</p>
+<p>幅 1.04 m、長さ 12.5〜15 m の直線通路 6 条件では、従来制御はすべて到着した。MLP はゴールを直接指定すると 14.5 m と 15 m で棚に接触した。経由点の間隔を 4 m 以下にすると、同じ重みで 6 条件すべてに成功した。</p>
+<h2>複数台の配送で待機は役立つか</h2>
+<p>CNN で各車の伝票を読み、一斉に出発させた。台数ごとに棚配置は 1 種類とし、出発点・宛先・重みを固定して協調の有無を比べた。接触で試験を打ち切り、全車が指定区画に停止すれば成功とした。</p>
+<table>
+<tr><th>台数</th><th>シード</th><th>CNN の予測（車両順）</th><th>協調なし</th><th>協調あり</th></tr>
+<tr><td>2 台</td><td>10</td><td>12・24</td><td>9.78 秒で接触</td><td>21.9 秒で全車到着</td></tr>
+<tr><td>3 台</td><td>15</td><td>12・14・24</td><td>5.01 秒で接触</td><td>20.8 秒で全車到着</td></tr>
+<tr><td>4 台</td><td>16</td><td>11・13・21・23</td><td>16.4 秒で全車到着</td><td>16.4 秒で全車到着</td></tr>
+</table>
+<div class="pair">
+<figure><img src="../outputs/trio_independent.png" alt="協調なしで接触した A 車と B 車"><figcaption>図 2　協調なし。棚の手前で A 車と B 車が接触。</figcaption></figure>
+<figure><img src="../outputs/trio_coordinated.png" alt="協調ありで B 車が手前で待機"><figcaption>図 3　協調あり。約 5 秒後、B 車は手前で待機。</figcaption></figure>
+</div>
+<h2>結果と限界</h2>
+<p>全車到着は<b>協調なしで 3 条件中 1 条件、協調ありで 3 条件すべて</b>だった。3 台の例では B 車が計 3.3 秒待って A 車を先に通した。4 台の例では完了時間は変わらなかった。</p>
+<p>宛先を座標で指定した別の 44 条件でも、協調ありでは全車が到着し、協調なしでは毎回接触した。交差や対向を意図したこの試験はルールの調整にも使った。今後は未知の棚配置で到着率と狭い通路での待ち時間を調べたい。</p>
 </section>
 </html>

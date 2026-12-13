@@ -126,10 +126,11 @@ player.ontimeupdate=()=>buttons.forEach((b,i)=>{
         html.replace("BUTTONS", "".join(buttons)).replace("VIDEO", video), encoding="utf-8")
 
 
-def export(folder=Path("outputs")):
+def export(folder=Path("outputs"), *, pilot=None):
     folder.mkdir(exist_ok=True)
     path = folder/"fleet_delivery.mp4"
-    pilot = steering.load()
+    if pilot is None:
+        pilot = steering.load()
     writer = ffmpeg.write_frames(str(path), SIZE, fps=FPS, codec="libx264",
                                  pix_fmt_out="yuv420p", output_params=["-movflags", "+faststart"])
     writer.send(None)
