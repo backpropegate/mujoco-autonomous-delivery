@@ -86,6 +86,10 @@ MLP がゴールを直接目指すと 14.5 m と 15 m で棚に接触しまし�
 
 正解ラベルは走行後の照合にだけ使います。予測が正しく、棚に接触せず 45 秒以内に区画中心から 15 cm 以内で停止すれば成功です。5 例の結果から一般の認識精度は推定できません。
 
+## ライセンス
+
+本プロジェクト独自のコード、ノートブック、資料、操舵モデルの重み（`models/steering.pt`）には [MIT ライセンス](LICENSE) を適用します。MNIST データ、外部の数字認識モデル、依存ライブラリには各配布元の利用条件が適用されます。
+
 ## 出典
 
 - [ONNX Model Zoo MNIST-8](https://github.com/onnx/models/tree/main/validated/vision/classification/mnist)（モデル説明に MIT と明記）。[Microsoft ONNX Runtime](https://github.com/microsoft/onnxruntime/blob/main/onnxruntime/test/testdata/mnist.onnx) の同一ハッシュのファイルを使用。
