@@ -119,6 +119,7 @@ class Fleet:
                 raise ValueError("Invalid start or destination")
             self.jobs.append(Job(tuple(goal), path))
         self.pairs = list(combinations(range(len(jobs)), 2))
+        self.blocked_ticks = {}
         self.tick = 0
         self.result = "Running"
         self.minimum = math.inf
@@ -183,6 +184,7 @@ class Fleet:
                     if closest(offset, np.array([self.speed, 0])-v[i], 4.5) < BUFFER + .06:
                         job.waiting = True
 
+        blocked = {}
         for i, j in self.pairs:
             delta = p[j]-p[i]
             vi = v[i] if not self.jobs[i].waiting else np.zeros(2)
@@ -209,15 +211,24 @@ class Fleet:
                         moving.reroutes += 1
                         continue
                 moving.waiting = True
-            elif vi @ vj < -.8*SPEED**2 and not (self.jobs[i].detour or self.jobs[j].detour):
-                if not self.pass_right(i, j, p):
+                continue
+            if vi @ vj < -.8*SPEED**2 and not (self.jobs[i].detour or self.jobs[j].detour):
+                if self.pass_right(i, j, p):
+                    continue
+                # A shelf can block the passing lane. After a sustained standoff,
+                # try one cart at a time, rechecking clearance every tick.
+                ticks = blocked[i, j] = self.blocked_ticks.get((i, j), 0) + 1
+                if ticks * DT <= 1.:
                     self.jobs[i].waiting = self.jobs[j].waiting = True
-            elif closest(delta, -vi, horizon[i]) >= BUFFER:
+                    continue
+            if closest(delta, -vi, horizon[i]) >= BUFFER:
                 self.jobs[j].waiting = True
             elif closest(delta, vj, horizon[j]) >= BUFFER:
                 self.jobs[i].waiting = True
             else:
                 self.jobs[i].waiting = self.jobs[j].waiting = True
+
+        self.blocked_ticks = blocked
 
     def advance(self):
         if self.result != "Running":

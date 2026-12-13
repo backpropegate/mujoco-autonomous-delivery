@@ -1,5 +1,6 @@
 import math
 import unittest
+from unittest.mock import patch
 
 from src import robot, steering
 from src.fleet import CASES, Fleet
@@ -28,6 +29,17 @@ class FleetTests(unittest.TestCase):
                         self.assertTrue(all(j.reroutes for j in f.jobs))
                     else:
                         self.assertTrue(any(j.wait_s > 0 for j in f.jobs))
+
+    def test_blocked_pair_never_forces_an_unsafe_pass(self):
+        fleet = Fleet("Head-on", self.pilot, jobs=[
+            ((-.6, 0.), (2., 0.)), ((.6, 0.), (-2., 0.))])
+        with patch.object(fleet, "pass_right", return_value=False):
+            for _ in range(20):
+                fleet.advance()
+                self.assertTrue(all(job.waiting for job in fleet.jobs))
+        fleet.advance()
+        self.assertTrue(all(job.detour for job in fleet.jobs))
+        self.assertFalse(fleet.blocked_ticks)
 
     def test_redirect_one_of_three(self):
         f = Fleet("Junction", self.pilot, jobs=CASES["Junction"][:3])

@@ -6,9 +6,27 @@ import numpy as np
 
 from src import robot, steering
 from src.delivery import Delivery, PRESETS
+from src.fleet import BUFFER
 
 
 class DeliveryTests(unittest.TestCase):
+    def test_seed_two_recovers_from_mutual_yield(self):
+        # Keep the real preset routes and physics without requiring an MNIST download.
+        images = np.zeros((36, 28, 28), dtype=np.uint8)
+        with patch("src.delivery.reader", return_value=(None, images)), \
+                patch("src.digits.address", side_effect=[12, 24]):
+            fleet = Delivery(steering.load(), count=2, coordinated=True, seed=2)
+        start = fleet.positions()
+        fleet.advance()
+        self.assertTrue(all(job.waiting for job in fleet.jobs))
+        for _ in range(29):
+            fleet.advance()
+        self.assertGreater(np.linalg.norm(fleet.positions() - start), .2)
+        while fleet.result == "Running":
+            fleet.advance()
+        self.assertEqual(fleet.result, "Complete")
+        self.assertGreaterEqual(fleet.minimum, BUFFER)
+
     def test_cnn_controls_actual_routes_and_docks(self):
         # Feed arbitrary cells and deliberately change the CNN result.
         images = np.arange(8*28*28, dtype=np.uint8).reshape(8, 28, 28)
