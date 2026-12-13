@@ -28,7 +28,7 @@ LIMIT = 45.
 COLOURS = ["#037f79", "#cc5922", "#6654bd", "#2563af"]
 
 
-def world(jobs, shuttle):
+def world(jobs, shuttle, racks, codes):
     """Clone the original cart, including its wheel joints and motors, per job."""
     root = ET.parse(Path(__file__).with_name("robot.xml")).getroot()
     scene, motors = root.find("worldbody"), root.find("actuator")
@@ -38,7 +38,7 @@ def world(jobs, shuttle):
     motors.clear()
     for i, (start, goal) in enumerate(jobs):
         cart = deepcopy(template)
-        yaw = math.atan2(start[0]-goal[0], goal[1]-start[1])
+        yaw = 0. if codes else math.atan2(start[0]-goal[0], goal[1]-start[1])
         cart.attrib.update(name=f"cart{i}", pos=f"{start[0]} {start[1]} .105",
                            quat=f"{math.cos(yaw/2)} 0 0 {math.sin(yaw/2)}")
         for joint in cart.iter("joint"):
@@ -48,7 +48,9 @@ def world(jobs, shuttle):
             motor = deepcopy(original)
             motor.set("joint", motor.get("joint") + str(i))
             motors.append(motor)
-    for i, box in enumerate(RACKS):
+    if codes:
+        robot.add_docks(scene, robot.BAYS, codes)
+    for i, box in enumerate(racks):
         robot.add_shelf(scene, i, *box)
     if shuttle:
         body = ET.SubElement(scene, "body", name="shuttle", mocap="true", pos="-3.15 0 .20")
@@ -67,11 +69,11 @@ def closest(delta, velocity, horizon=LOOKAHEAD):
     return math.hypot(*(delta + t*velocity))
 
 
-def clear(point):
+def clear(point, racks):
     x, y = point
     return (abs(x) <= 2.95 and abs(y) <= 2.3 and
             all(abs(x-a) >= w+robot.CLEARANCE or abs(y-b) >= h+robot.CLEARANCE
-                for a, b, w, h in RACKS))
+                for a, b, w, h in racks))
 
 
 @dataclass
@@ -96,20 +98,24 @@ class Job:
 
 
 class Fleet:
-    def __init__(self, case, pilot, coordinated=True, *, jobs=None, shuttle_speed=.5):
+    def __init__(self, case, pilot, coordinated=True, *, jobs=None, shuttle_speed=.5,
+                 racks=RACKS, codes=()):
         jobs = CASES[case] if jobs is None else jobs
         if not 2 <= len(jobs) <= 4:
             raise ValueError("Provide 2 to 4 jobs")
         self.case, self.pilot, self.coordinated = case, pilot, coordinated
         self.speed = shuttle_speed if case == "Shuttle" else 0.
-        self.model = world(jobs, case == "Shuttle")
+        self.racks = racks
+        self.delivery = bool(codes)
+        self.model = world(jobs, case == "Shuttle", racks, codes)
+        self.commands = np.zeros((len(jobs), 2))
         self.data = mj.MjData(self.model)
         mj.mj_forward(self.model, self.data)
         self.carts = [self.data.body(f"cart{i}") for i in range(len(jobs))]
         self.jobs = []
         for start, goal in jobs:
-            path = route(start, tuple(goal))
-            if not clear(start) or not clear(goal) or not path:
+            path = route(start, tuple(goal), self.racks)
+            if not clear(start, self.racks) or not clear(goal, self.racks) or not path:
                 raise ValueError("Invalid start or destination")
             self.jobs.append(Job(tuple(goal), path))
         self.pairs = list(combinations(range(len(jobs)), 2))
@@ -126,13 +132,13 @@ class Fleet:
 
     def dispatch(self, index, goal):
         goal = tuple(goal)
-        if not clear(goal):
+        if not clear(goal, self.racks):
             raise ValueError("Choose open floor outside the rack margins")
         if any(i != index and math.dist(j.goal, goal) < BUFFER for i, j in enumerate(self.jobs)):
             raise ValueError("Destinations must be at least 82 cm apart")
         job = self.jobs[index]
         start = self.carts[index].xpos[:2]
-        path = route(start, goal)
+        path = route(start, goal, self.racks)
         if not path:
             raise ValueError("No clear path from the current position")
         job.goal, job.path = goal, path
@@ -148,8 +154,8 @@ class Fleet:
             dx, dy = p[b]-p[a]
             side = np.array([dy, -dx])/math.hypot(dx, dy)
             via = tuple(mid + .68*side)
-            onward = route(via, self.jobs[a].goal)
-            if (not clear(via) or robot.plan(RACKS, tuple(p[a]), via) != [via]
+            onward = route(via, self.jobs[a].goal, self.racks)
+            if (not clear(via, self.racks) or robot.plan(self.racks, tuple(p[a]), via) != [via]
                     or not onward):
                 return False
             candidates.append((a, [via] + onward))
@@ -162,10 +168,15 @@ class Fleet:
 
     def coordinate(self, p):
         v = np.zeros_like(p)
+        horizon = [LOOKAHEAD] * len(self.jobs)
         for i, job in enumerate(self.jobs):
             if job.path and not job.held:
                 d = job.path[0] - p[i]
                 v[i] = d * (SPEED / math.hypot(*d))
+                # In densely shelved deliveries the next target can be a sharp
+                # corner or a dock. Never extrapolate straight through it.
+                if self.delivery:
+                    horizon[i] = min(LOOKAHEAD, math.hypot(*d) / SPEED)
                 if self.speed:
                     offset = self.data.mocap_pos[0, :2] - p[i]
                     # The shuttle cannot yield. Look further ahead before entering its lane.
@@ -178,7 +189,9 @@ class Fleet:
             vj = v[j] if not self.jobs[j].waiting else np.zeros(2)
             # A small hysteresis band lets a separating pair clear the junction
             # even when the last braking step carried them inside the buffer.
-            if delta @ (vj-vi) >= 0 or closest(delta, vj-vi) >= BUFFER + .06:
+            look = min(horizon[i] if vi.any() else LOOKAHEAD,
+                       horizon[j] if vj.any() else LOOKAHEAD)
+            if delta @ (vj-vi) >= 0 or closest(delta, vj-vi, look) >= BUFFER + .06:
                 continue
             if not vi.any() or not vj.any():
                 if not vi.any() and not vj.any():
@@ -189,7 +202,7 @@ class Fleet:
                 if not stopped.waiting and not moving.detour:
                     # Include the waypoint switch tolerance as well as the conflict buffer.
                     half = BUFFER + .18 - robot.CLEARANCE
-                    boxes = RACKS + [(*p[b], half, half)]
+                    boxes = self.racks + [(*p[b], half, half)]
                     path = route(p[a], moving.goal, boxes)
                     if path:
                         moving.path, moving.detour = path, True
@@ -199,9 +212,9 @@ class Fleet:
             elif vi @ vj < -.8*SPEED**2 and not (self.jobs[i].detour or self.jobs[j].detour):
                 if not self.pass_right(i, j, p):
                     self.jobs[i].waiting = self.jobs[j].waiting = True
-            elif closest(delta, -vi) >= BUFFER:
+            elif closest(delta, -vi, horizon[i]) >= BUFFER:
                 self.jobs[j].waiting = True
-            elif closest(delta, vj) >= BUFFER:
+            elif closest(delta, vj, horizon[j]) >= BUFFER:
                 self.jobs[i].waiting = True
             else:
                 self.jobs[i].waiting = self.jobs[j].waiting = True
@@ -227,6 +240,7 @@ class Fleet:
                     command = (0., 0.)
                     if job.path and not job.waiting and not job.held:
                         command = self.pilot(robot.observation(cart, job.path[0]))
+                    self.commands[i] = command
                     self.data.ctrl[2*i:2*i+2] = robot.wheels(*command)
             mj.mj_step(self.model, self.data)
             for a, b in self.data.contact.geom:

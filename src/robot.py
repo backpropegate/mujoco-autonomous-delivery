@@ -114,15 +114,19 @@ def add_shelf(world, number, x, y, w, h):
             paint(f"{cx} {cy} .532", f".034 {h/rows-.05} .002", ".91 .84 .69 1")
 
 
+def add_docks(world, bays, active):
+    for n, (x, y) in bays.items():
+        color = ".02 .68 .59 1" if n in active else ".46 .55 .63 1"
+        ET.SubElement(world, "geom", {"class": "paint", "name": f"dock{n}",
+                      "pos": f"{x} {y} .002", "size": ".37 .37 .002", "rgba": color})
+
+
 def warehouse(boxes, code, *, bays=BAYS):
     if code not in bays:
         raise ValueError(f"No dock for {code}. Stop and check the label.")
     scene = ET.parse(Path(__file__).with_name("robot.xml"))
     world = scene.find("worldbody")
-    for n, (x, y) in bays.items():
-        color = ".02 .68 .59 1" if n == code else ".46 .55 .63 1"
-        ET.SubElement(world, "geom", {"class": "paint", "name": f"dock{n}",
-                      "pos": f"{x} {y} .002", "size": ".37 .37 .002", "rgba": color})
+    add_docks(world, bays, {code})
     for i, box in enumerate(boxes):
         add_shelf(world, i, *box)
     return mj.MjModel.from_xml_string(ET.tostring(scene.getroot(), encoding="unicode"))

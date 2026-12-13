@@ -1,10 +1,10 @@
 # Fleet lab · 複数台の配送ロボット
 
-This experimental branch adds live dispatch for **2–4 carts in one MuJoCo world**. Each robot has separate wheel motors, a goal and a route. The single-robot submission remains on [main](https://github.com/backpropegate/mujoco-autonomous-delivery/tree/main).
+This branch runs **2–4 carts in the original MuJoCo warehouse**. Each cart receives its own two-digit handwritten label. The same ONNX CNN as the notebook reads both digits, selects one of eight numbered bays and supplies the goal for Dijkstra and MLP steering. The other carts are moving obstacles. The single-robot submission remains on [main](https://github.com/backpropegate/mujoco-autonomous-delivery/tree/main).
 
 ## Run the experiment
 
-Use the Python 3.12 virtual environment described below. No new packages, MNIST download or retraining are needed. Run these commands from the repository root on the experiment branch.
+Use the Python 3.12 virtual environment described below. First use downloads the same checksum-verified MNIST test data and CNN as the notebook. Cached files are reused. Use the Japanese fonts and OpenGL setup below. Run these commands from the repository root on the experiment branch.
 
 ```powershell
 # Windows
@@ -16,7 +16,28 @@ Use the Python 3.12 virtual environment described below. No new packages, MNIST 
 .venv/bin/python -m src.fleet_lab
 ```
 
-Open **http://127.0.0.1:8765/** in one tab on the same machine. The local server runs one simulation and advances it only when the browser requests a step. Stop the server with Ctrl+C.
+Open **http://127.0.0.1:8765/** in one tab on the same machine. If you still have the earlier server running, start this version with `--port 8866` and use **http://127.0.0.1:8866/**. The local server runs one simulation and advances it only when the browser requests a step. Stop the server with Ctrl+C.
+
+- Select 2, 3 or 4 carts. **再生** runs the simulation. **一時停止** pauses it. **0.1 秒進む** advances one coordination interval. **待機 / 再開** controls an individual cart.
+- The two fields per cart are **MNIST image indices** (0–9999). Try changing A to 38 and 5 in the two-cart preset and press **読取**. The CNN predicts bay 21 and the planner recalculates the route. Invalid or duplicate destinations leave the last accepted order intact. Changing the fleet size restores the preset.
+- Edit **SEED** and press **初期化** to rebuild the warehouse. Switch **協調なし / 協調あり** to repeat the same orders and shelf layout without or with coordination. The simulator uses ground-truth poses for coordination. It limits the straight-line forecast to the next waypoint in this warehouse.
+- The original camera, floor, parcel carts, shelf generator and docks come from the single-cart implementation. Green bays are the CNN predictions. The letters and colored trails identify the carts.
+
+### Replay the delivery comparison
+
+Run `python -m src.fleet_lab --export` with the virtual environment active. Open **outputs/fleet_replay.html** offline to switch between the six recordings or play **outputs/fleet_delivery.mp4**. The video is 1280×720 at 20 fps, with driving shown at 2×. [Measured results](docs/fleet_delivery.csv) are regenerated in `outputs/fleet_delivery.csv`. Times below are simulated seconds.
+
+| Carts | Shelf seed | CNN predictions | Independent | Coordinated |
+|---|---:|---|---|---|
+| 2 | 10 | 12, 24 | Contact at 9.78 s | All arrived in 21.9 s |
+| 3 | 15 | 12, 14, 24 | Contact at 5.01 s | All arrived in 20.8 s |
+| 4 | 16 | 11, 13, 21, 23 | All arrived in 16.4 s | All arrived in 16.4 s |
+
+These are selected demonstrations. Other layouts can cause deadlock or contact, particularly when carts need to pass in narrow aisles. A run ends on contact or after 45 simulated seconds. The CNN recognizes digits only. The same frozen MLP steers each cart, with a separate rule-based coordinator that can yield or change waypoints.
+
+## Optional traffic tests without labels
+
+Use `python -m src.fleet_lab --traffic` for the earlier schematic interface. These stress tests use direct coordinates and a separate fixed layout. Their results are independent of the CNN delivery comparison.
 
 - Choose **Crossing**, **Head-on**, **Shuttle** (two robots) or **Junction** (three or four). Press **Run**. The striped shuttle follows a fixed track and never yields.
 - Select a robot on the map or by name, then click open floor to change its destination. Racks have a clearance margin. Keep destinations at least 82 cm apart.
@@ -29,16 +50,16 @@ Both modes use the same [MLP weights](models/steering.pt), Dijkstra planner and 
 
 The [coordinator](src/fleet.py) reads simulated poses at 10 Hz. It estimates closest approach from intended directions and nominal speeds over 3 seconds for carts and 4.5 seconds for the shuttle. It can pause a cart, insert right-side passing points or replan around a parked cart. Crossing conflicts use cart order when either cart can yield. Contact checks include wheels and run every 2 ms. A run ends at first contact, after 45 simulated seconds, or when all carts have stopped within 15 cm of their goals.
 
-## Reproduce the comparison
+### Reproduce the traffic tests
 
 With the virtual environment active, run:
 
 ```bash
-python -m src.fleet_lab --export --variants 10
+python -m src.fleet_lab --traffic --export --variants 10
 python -m unittest discover -s tests -v
 ```
 
-The export writes a standalone **outputs/fleet_replay.html** with the four preset comparisons and **outputs/fleet.csv** with every trial. The offline replay supports scrubbing and switching modes. Live dispatch requires the Python server. Without `--variants`, only the four presets run.
+The traffic export writes a standalone **outputs/traffic_replay.html** with the four preset comparisons and **outputs/fleet.csv** with every trial. The offline replay supports scrubbing and switching modes. Live dispatch requires the Python server. Without `--variants`, only the four presets run.
 
 | Preset | Carts | Independent, first contact | Coordinated, all arrived |
 |---|---:|---:|---:|

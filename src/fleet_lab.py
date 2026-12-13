@@ -1,14 +1,17 @@
 """Local fleet controls and offline experiments. Run python -m src.fleet_lab --help."""
 import argparse
+import base64
 import csv
 import json
+import io
 import math
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import numpy as np
 
-from . import steering
+from . import delivery_video, steering
+from .delivery import Delivery, PRESETS
 from .fleet import CASES, COLOURS, DT, RACKS, Fleet
 
 OUT = Path("outputs")
@@ -65,11 +68,21 @@ def experiment(variants):
         writer = csv.DictWriter(fp, fieldnames=rows[0], lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
-    (OUT/"fleet_replay.html").write_bytes(page(replays))
+    (OUT/"traffic_replay.html").write_bytes(page(replays))
     for mode in ("Independent", "Coordinated"):
         trials = [r for r in rows if r["mode"] == mode]
         print(mode, {status: sum(r["result"] == status for r in trials)
                      for status in ("Complete", "Contact", "Timeout")})
+
+
+def delivery_snapshot(view):
+    """The browser receives the same rendered panel as the MP4."""
+    buf = io.BytesIO()
+    view.frame(live=True).save(buf, "JPEG", quality=90)
+    f = view.f
+    return dict(frame=base64.b64encode(buf.getvalue()).decode("ascii"),
+                result=f.result, held=[j.held for j in f.jobs],
+                pairs=[o.indices for o in f.orders], seed=f.seed)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -84,7 +97,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/":
-            self.respond(page(), "text/html")
+            if self.server.traffic:
+                self.respond(page(), "text/html")
+            else:
+                self.respond(Path(__file__).with_name("delivery.html").read_bytes(), "text/html")
         else:
             self.send_error(404)
 
@@ -100,23 +116,39 @@ class Handler(BaseHTTPRequestHandler):
             fleet = self.server.fleet
             action = msg["action"]
             if action == "reset":
-                case = msg["case"]
-                jobs = CASES[case]
-                if case == "Junction" and msg.get("count") == 3:
-                    jobs = jobs[:3]
-                fleet = Fleet(case, self.server.pilot, msg["mode"] == "Coordinated", jobs=jobs)
+                coordinated = msg["mode"] == "Coordinated"
+                if self.server.traffic:
+                    case = msg["case"]
+                    jobs = CASES[case]
+                    if case == "Junction" and msg.get("count") == 3:
+                        jobs = jobs[:3]
+                    fleet = Fleet(case, self.server.pilot, coordinated, jobs=jobs)
+                else:
+                    count = msg["count"]
+                    if count not in PRESETS:
+                        raise ValueError("Choose 2–4 robots.")
+                    fleet = Delivery(self.server.pilot, count, coordinated,
+                                     seed=msg.get("seed"), pairs=msg.get("pairs"))
+                    if self.server.view:
+                        self.server.view.close()
+                    self.server.view = delivery_video.DeliveryView(fleet)
                 self.server.fleet = fleet
+            elif fleet is None:
+                raise ValueError("Initialize the simulation first.")
             elif action == "step":
                 fleet.advance()
             elif action == "hold":
                 job = fleet.jobs[msg["index"]]
                 job.held = not job.held
                 job.waiting = False
-            elif action == "goal":
+            elif action == "label" and not self.server.traffic:
+                fleet.relabel(msg["index"], msg["indices"])
+            elif action == "goal" and self.server.traffic:
                 fleet.dispatch(msg["index"], (float(msg["x"]), float(msg["y"])))
             else:
                 raise ValueError("Unknown action")
-            self.respond(json.dumps(snapshot(fleet), allow_nan=False).encode())
+            state = snapshot(fleet) if self.server.traffic else delivery_snapshot(self.server.view)
+            self.respond(json.dumps(state, allow_nan=False).encode())
         except (ValueError, TypeError, KeyError, IndexError, OverflowError) as exc:
             self.respond(json.dumps(dict(error=str(exc))).encode(), status=400)
 
@@ -127,22 +159,30 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--export", action="store_true", help="Save paired CSV and standalone HTML replay")
+    parser.add_argument("--traffic", action="store_true", help="Use the schematic traffic tests without CNN")
+    parser.add_argument("--export", action="store_true", help="Save results and replay instead of serving live")
     parser.add_argument("--variants", type=int, default=0, help="Extra randomized pairs per case with --export")
     args = parser.parse_args()
     if args.variants < 0 or (args.variants and not args.export):
         parser.error("Use --export with a nonnegative variant count")
     if args.export:
-        experiment(args.variants)
+        if args.traffic or args.variants:
+            experiment(args.variants)
+        else:
+            print(delivery_video.export())
         return
     with HTTPServer(("127.0.0.1", args.port), Handler) as server:
         server.pilot = steering.load()
-        server.fleet = Fleet("Crossing", server.pilot)
+        server.traffic = args.traffic
+        server.fleet = server.view = None
         print(f"Open http://127.0.0.1:{server.server_port}/ in one tab. Ctrl+C to stop.", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:
             pass
+        finally:
+            if server.view:
+                server.view.close()
 
 
 if __name__ == "__main__":
