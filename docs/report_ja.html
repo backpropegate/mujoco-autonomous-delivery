@@ -1,14 +1,14 @@
 <!doctype html>
 <html lang="ja">
 <meta charset="utf-8">
-<title>手書きの 2 桁番号で動く自律配送ロボット</title>
+<title>手書き数字認識と模倣学習による自律配送ロボット</title>
 <style>
 @page {size: A4; margin: 17mm 18mm 16mm;
  @bottom-left {content: "PHYSICAL AI     /     応用 2     最終課題"; color:#496275; font: 9pt "Noto Sans CJK JP"}
  @bottom-right {content: counter(page) "   /   2"; font: 10pt sans-serif; color:#037b70}}
 body {margin:0; font: 10.5pt/1.74 "Noto Sans CJK JP", Meiryo,sans-serif; color:#102436}
 header {font-weight:bold; color:#00766c; letter-spacing:1px; border-top:4px solid; padding-top:3mm}
-h1 {font-size:21pt; margin:3mm 0; line-height:1.45}
+h1 {font-size:18pt; margin:3mm 0; line-height:1.45}
 h2 {font-size:14pt; margin:5mm 0 1mm; color:#00766c}
 p {margin:0 0 2mm}
 figure {margin:4mm 0 1mm}
@@ -26,40 +26,40 @@ tr:nth-child(odd) td {background:#eff8f7}
 footer {border-top:1px solid #b5cbd7;margin-top:5mm;padding-top:1mm}
 </style>
 <section>
-<header>01　目的と実装　 /　 MuJoCo × ONNX Runtime</header>
-<h1>手書きの 2 桁番号で動く自律配送ロボット</h1>
-<p>倉庫の棚を移動するたびに台車の経路を人が指定し直す手間を減らしたい。そこで、伝票の手書き番号から配送先を読み取り、そのときの棚の配置に合わせて経路を決める二輪台車を MuJoCo で作った。荷物を載せたまま指定区画に停止するまでを配送とした。</p>
-<figure><img src="../outputs/run2_mid.png" alt="手書きの 24 を読み、7 台の棚を避けて走行する台車">
-<figcaption>図 1　右の 2 桁を読み取り、緑の 24 番へ向かう。濃緑の線は実際の走行軌跡。</figcaption></figure>
-<h2>手書き番号から車輪の動きまで</h2>
-<div class="flow">2 桁の画像　 →　 CNN で各桁を認識　 →　 経路探索　 →　 左右の車輪を制御</div>
-<p><b>認識　</b>MNIST のテスト画像を 2 枚並べて伝票を作った。左右の枠を 28 × 28 画素ずつに分け、輝度を 0〜1 に正規化して学習済み CNN に入力する。例えば左が 2、右が 4 なら 2 × 10 ＋ 4 で 24 番へ向かう。11〜14、21〜24 の 8 区画以外なら出発しない。</p>
-<p><b>経路探索　</b>車体の半径と旋回時のずれを考慮し、地図上で棚の各辺を外側へ 48 cm 広げた。出発点、広げた棚の角、配送先のうち、遮られずに直進できる点を結び、ダイクストラ法でグラフ上の最短経路を求めた。</p>
-<p><b>操舵　</b>台車の向きと次の目標点の方向を 0.01 秒ごとに比較する。ずれが大きいときはその場で旋回し、小さくなると左右の車輪の速度差を調整しながら前進する。</p>
+<header>01　目的と実装　 /　 MuJoCo × ONNX Runtime × PyTorch</header>
+<h1>手書き数字認識と模倣学習による自律配送ロボット</h1>
+<p>手書きの伝票を読んで荷物を運ぶ二輪台車を MuJoCo で作った。棚の位置が変わっても経路を計算し直せるようにし、従来の操舵方法を小さなニューラルネットワークが再現できるか検証した。指定区画で荷物を載せたまま停止すれば配送完了とした。</p>
+<figure><img src="../outputs/run2_mid.png" alt="24 番へ走行する台車と MLP の速度指令">
+<figcaption>図 1　伝票の 24 を認識し、緑の区画へ走行中。右側の棒は前進と旋回の指令値を示す。</figcaption></figure>
+<h2>伝票の読み取りと台車の操舵</h2>
+<div class="flow">手書き画像　 →　 CNN で宛先を認識　 →　 経路探索　 →　 MLP で操舵</div>
+<p><b>認識　</b>MNIST のテスト画像を 2 枚並べて伝票を作った。左右の枠を学習済み CNN で別々に読み、十の位と一の位を組み合わせる。11〜14、21〜24 の 8 区画以外なら出発しない。</p>
+<p><b>経路探索　</b>4〜7 台の棚をランダムに配置した。車体が通れるように各棚を地図上で四方に 48 cm 広げた。出発点、棚の角、配送先のうち直進できる点を結び、ダイクストラ法でグラフ上の最短経路を求めた。</p>
+<p><b>操舵　</b>次の目標点までの距離と方位誤差の sin・cos を多層パーセプトロン（MLP）に入力し、毎秒 100 回、前進速度と旋回速度を予測する。速度の制限、左右の車輪速度への換算、経由点の切り替えと到着時の停止はルールで行う。</p>
 <footer><small>使用モデル　ONNX Model Zoo, MNIST-8（学習済み CNN）<br>画像出典　Y. LeCun, C. Cortes, C. J. C. Burges, MNIST database, test set.</small></footer>
 </section>
 <section>
 <header>02　走行実験　 /　 Linux・Python 3.12・CPU 推論</header>
-<h1>棚の配置を変えた 5 回の配送</h1>
+<h1>従来の制御器から操舵を学ぶ</h1>
 <h2>工夫した点</h2>
-<p>各回で 4〜7 台の棚の位置と寸法をランダムに決め、棚が重なる場合や通路が塞がる場合は抽選し直した。乱数シードを記録し、同じ倉庫で別の伝票も試せるようにした。</p>
+<p>従来の制御器で 16 回走行し、入力と速度指令の組を 34,492 例集めた。順調な走行では向きが大きくずれた例が少ないため、距離と角度を変えてさらに 8,192 例の指令を求めた。計 42,684 例で MLP（3 → 32 → 32 → 2）を 60 エポック学習した。</p>
 <div class="pair">
 <figure><img src="../outputs/run1.png" alt="12 番で停止"><figcaption>図 2　4 台の棚を避けて 12 番へ。</figcaption></figure>
 <figure><img src="../outputs/run5.png" alt="23 番で停止"><figcaption>図 3　棚の間を横切り 23 番へ。</figcaption></figure>
 </div>
-<h2>実行結果</h2>
-<p>走行後に正解ラベルと予測を照合した。番号が正しく、棚に接触せずに 45 秒以内に区画中心から 15 cm 以内で停止すれば成功とした。</p>
+<h2>文字認識から停止までの実行結果</h2>
+<p>動画では全 5 回を MLP で操舵した。正しい宛先を読み、棚に接触せずに 45 秒以内に中心から 15 cm 以内で停止すれば成功とした。</p>
 <table>
 <tr><th>回</th><th>シード</th><th>棚</th><th>正解 → 予測</th><th>走行時間</th><th>中心との距離</th><th>判定</th></tr>
-<tr><td>1</td><td>10</td><td>4 台</td><td>12 → 12</td><td>19.1 秒</td><td>9.7 cm</td><td>成功</td></tr>
-<tr><td>2</td><td>17</td><td>7 台</td><td>24 → 24</td><td>17.5 秒</td><td>9.7 cm</td><td>成功</td></tr>
-<tr><td>3</td><td>15</td><td>5 台</td><td>21 → 21</td><td>12.8 秒</td><td>9.6 cm</td><td>成功</td></tr>
-<tr><td>4</td><td>16</td><td>6 台</td><td>14 → 14</td><td>16.0 秒</td><td>9.6 cm</td><td>成功</td></tr>
-<tr><td>5</td><td>35</td><td>6 台</td><td>23 → 23</td><td>21.8 秒</td><td>9.7 cm</td><td>成功</td></tr>
+<tr><td>1</td><td>10</td><td>4 台</td><td>12 → 12</td><td>19.1 秒</td><td>9.6 cm</td><td>成功</td></tr>
+<tr><td>2</td><td>17</td><td>7 台</td><td>24 → 24</td><td>17.4 秒</td><td>9.6 cm</td><td>成功</td></tr>
+<tr><td>3</td><td>15</td><td>5 台</td><td>21 → 21</td><td>12.7 秒</td><td>9.6 cm</td><td>成功</td></tr>
+<tr><td>4</td><td>16</td><td>6 台</td><td>14 → 14</td><td>15.9 秒</td><td>9.6 cm</td><td>成功</td></tr>
+<tr><td>5</td><td>35</td><td>6 台</td><td>23 → 23</td><td>21.7 秒</td><td>9.6 cm</td><td>成功</td></tr>
 </table>
 <small>表はシミュレーション内の経過時間。提出動画の走行シーンは全て 2 倍速で再生。</small>
-<h2>考察と今後の課題</h2>
-<p>5 回とも目的地に着いた。同じ 6 台でも 5 回目は 4 回目より 5.8 秒長かった。棚の台数に加え、出発点と配送先の位置関係や途中の曲がり方も走行時間に影響すると考えられる。</p>
-<p>今回は文字の枠と棚の位置が既知であり、伝票も 5 枚に限られる。実際の伝票で桁のずれや異なる筆跡を試し、走行中に通路が塞がれたときに停止・再探索できるようにしたい。</p>
+<h2>操舵の比較と限界</h2>
+<p>別の 40 条件で配送先を直接指定し、棚と初期位置をそろえて比較した。両方式とも 40 回全てで接触せずに到着し、平均走行時間は従来制御が 19.825 秒、MLP が 19.760 秒だった。今回の条件では同程度に走れたが、速度の優劣を示す差とはいえない。</p>
+<p>棚の位置は既知で、走行中は動かない。今後は通路が途中で塞がれた場合の停止と経路の再探索を試したい。</p>
 </section>
 </html>

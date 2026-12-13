@@ -5,6 +5,7 @@ from pathlib import Path
 import imageio_ffmpeg as ffmpeg
 from PIL import Image, ImageDraw, ImageFont
 
+from .steering import LIMITS
 from .robot import BAYS, SAMPLE_HZ, mj, np
 
 FPS = 2 * SAMPLE_HZ
@@ -40,23 +41,24 @@ def panel(trial, number, total):
     frame = Image.new("RGB", SIZE, INK)
     draw = ImageDraw.Draw(frame)
     label(draw, (35, 38), "自律配送ロボット", 32, bold=True)
-    label(draw, (342, 38), "MUJOCO", 20, PALE)
+    label(draw, (342, 38), "CNN   +   MLP 操舵", 21, PALE)
     draw.rounded_rectangle((650, 15, 870, 65), 12, fill="#ffd27a")
     label(draw, (760, 38), "2×  /  2倍速再生", 23, INK, True, "mm")
     label(draw, (936, 38), f"RUN   {number:02}    /    {total:02}", 23, MINT, True)
-    label(draw, (936, 116), "手書きの宛先", 24, bold=True)
+    label(draw, (936, 99), "手書きの宛先", 24, bold=True)
     a, b = trial["indices"]
-    label(draw, (936, 159), f"MNIST   /   #{a}  +  #{b}", 18, PALE)
-    tile = Image.fromarray(trial["image"]).resize((280, 140), Image.Resampling.NEAREST)
-    frame.paste(tile, (948, 190))
-    label(draw, (936, 386), "CNN 予測", 21, PALE)
-    label(draw, (1228, 381), f"{trial['code']} 番", 45, MINT, True, "rm")
-    draw.line((936, 432, 1240, 432), fill="#435668", width=2)
-    label(draw, (936, 482), f"棚 {trial['count']} 台    /    SEED {trial['seed']}", 22, PALE)
+    label(draw, (936, 135), f"MNIST   /   #{a}  +  #{b}", 18, PALE)
+    tile = Image.fromarray(trial["image"]).resize((232, 116), Image.Resampling.NEAREST)
+    frame.paste(tile, (970, 162))
+    label(draw, (936, 320), "CNN 予測", 21, PALE)
+    label(draw, (1228, 316), f"{trial['code']} 番", 40, MINT, True, "rm")
+    draw.line((936, 360, 1240, 360), fill="#435668", width=2)
+    label(draw, (936, 394), "模倣学習  /  MLP 操舵", 22, MINT, True)
+    label(draw, (936, 686), f"棚 {trial['count']} 台   /   SEED {trial['seed']}", 17, PALE)
     return frame
 
 
-def render(model, data, renderer, base, pose, trail, seconds, status):
+def render(model, data, renderer, base, pose, trail, seconds, status, command):
     data.qpos[:] = pose
     mj.mj_forward(model, data)
     renderer.update_scene(data, camera="map")
@@ -71,9 +73,19 @@ def render(model, data, renderer, base, pose, trail, seconds, status):
     visible = [p for p in trail if (p[0]-trail[-1][0])**2 + (p[1]-trail[-1][1])**2 > 39**2]
     if len(visible) >= 2:
         draw.line(visible, "#00645e", 6, joint="curve")
-    draw.rounded_rectangle((936, 545, 1240, 619), 12, fill=MINT)
-    label(draw, (1088, 579), status, 29, INK, True, "mm")
-    label(draw, (936, 662), f"シミュレーション  {seconds:04.1f} 秒", 20)
+    v, omega = command
+    label(draw, (936, 442), "前進", 20)
+    label(draw, (1238, 442), f"{v:.2f} m/s", 21, anchor="rm")
+    label(draw, (936, 507), "旋回", 20)
+    label(draw, (1238, 507), f"{omega:+.2f} rad/s", 21, anchor="rm")
+    draw.line((936, 470, 1238, 470), "#435668", 7)
+    draw.line((936, 470, 936 + 302*v/LIMITS[0], 470), MINT, 7)
+    draw.line((936, 535, 1238, 535), "#435668", 7)
+    draw.line((1087, 535, 1087 - 151*omega/LIMITS[1], 535), "#ffd27a", 7)
+    draw.line((1087, 527, 1087, 543), "white", 2)
+    draw.rounded_rectangle((936, 565, 1240, 620), 10, fill=MINT)
+    label(draw, (1088, 591), status, 26, INK, True, "mm")
+    label(draw, (936, 651), f"シミュレーション  {seconds:04.1f} 秒", 20)
     return frame
 
 
@@ -110,14 +122,18 @@ def export(trials, folder=Path("outputs")):
                 states = trial["states"]
                 for i, pose in enumerate(states):
                     status = "到着" if i == len(states)-1 else ("出発準備" if i == 0 else "走行中")
-                    frame = render(model, data, renderer, base, pose, trail, i / SAMPLE_HZ, status)
+                    frame = render(model, data, renderer, base, pose, trail, i / SAMPLE_HZ, status,
+                                   trial["commands"][i])
                     if i == 0:
                         if n == 1:
                             hold(card(frame, "手書きで行き先を指定", [
                                 "2 桁の番号で 8 区画から選択", "毎回、棚をランダムに配置", "走行シーンは全て 2 倍速です。"]), 6)
                             hold(card(frame, "画像から走行指令へ", [
                                 "①  CNN が左右の数字を別々に認識", "②  棚の位置から最短経路を探索",
-                                "③  左右の車輪で経路をたどる", "緑の区画が今回の配送先です。"]), 6)
+                                "③  学習した MLP が台車を操舵", "緑の区画が今回の配送先です。"]), 6)
+                            hold(card(frame, "模倣学習で操舵", [
+                                "従来制御の走行例から学習", "次の目標までの距離と方向を入力",
+                                "前進速度と旋回速度を毎秒 100 回", "予測し、左右の車輪に伝えます。"]), 7)
                         hold(frame, 2)
                     if i == len(states)//2:
                         frame.save(folder / f"run{n}_mid.png")

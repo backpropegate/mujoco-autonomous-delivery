@@ -111,18 +111,21 @@ def warehouse(boxes, code):
     return mj.MjModel.from_xml_string(ET.tostring(scene.getroot(), encoding="unicode"))
 
 
-def wheels(cart, target):
+def observation(cart, target):
+    """Distance and signed direction to the next waypoint in the cart's frame."""
     dx, dy = target - cart.xpos[:2]
-    # Local +Y points forward. Signed angle from heading to waypoint.
-    fx, fy = cart.xmat.reshape(3, 3)[:2, 1]
-    error = math.atan2(fx * dy - fy * dx, fx * dx + fy * dy)
-    v = min(.35, 1.6 * math.hypot(dx, dy)) if abs(error) < .35 else 0
-    omega = np.clip(4 * error, -1.55, 1.55)
+    fx, fy = cart.xmat.reshape(3, 3)[:2, 1]  # local +Y is forward
+    angle = math.atan2(fx * dy - fy * dx, fx * dx + fy * dy)
+    return math.hypot(dx, dy), math.sin(angle), math.cos(angle)
+
+
+def wheels(v, omega):
+    # Half-track 0.24 m and wheel radius 0.10 m.
     return np.array([v - .24 * omega, v + .24 * omega]) / .1
 
 
-def drive(boxes, code, start_x=0.0):
-    """Record simulated states at 10 Hz, checking contacts every step."""
+def drive(boxes, code, start_x=0.0, *, policy):
+    """Call the supplied steering policy at 100 Hz and log poses/commands at 10 Hz."""
     model = warehouse(boxes, code)
     start = (start_x, float(model.qpos0[1]))
     targets = plan(boxes, start, BAYS[code])
@@ -133,21 +136,26 @@ def drive(boxes, code, start_x=0.0):
     mj.mj_forward(model, data)
     cart = data.body("cart")
     obstacles = {model.geom(f"shelf{i}").id for i in range(len(boxes))}
-    states = []
+    states, commands = [], []
     phase = 0
     stride = round(1 / (SAMPLE_HZ * model.opt.timestep))
     for step in range(45 * SAMPLE_HZ * stride):
+        while phase < len(targets) and np.linalg.norm(cart.xpos[:2] - targets[phase]) < .10:
+            phase += 1
+        arrived = phase == len(targets)
+        if arrived:
+            command = (0., 0.)
+            data.ctrl[:] = 0
+        elif step % 5 == 0:
+            command = policy(observation(cart, targets[phase]))
+            if not np.isfinite(command).all():
+                raise ValueError("Invalid steering prediction")
+            data.ctrl[:] = wheels(*command)
         if step % stride == 0:
             states.append(data.qpos.copy())
-        if phase < len(targets):
-            if np.linalg.norm(cart.xpos[:2] - targets[phase]) < .10:
-                phase += 1
-        if phase == len(targets):
-            data.ctrl[:] = 0
-            if step % stride == 0 and np.linalg.norm(data.qvel[:6]) < .02:
+            commands.append(command)
+            if arrived and np.linalg.norm(data.qvel[:6]) < .02:
                 break
-        elif step % 5 == 0:
-            data.ctrl[:] = wheels(cart, targets[phase])
         mj.mj_step(model, data)
         if data.ncon and not obstacles.isdisjoint(data.contact.geom.flat):
             raise RuntimeError("Shelf collision")
@@ -156,4 +164,4 @@ def drive(boxes, code, start_x=0.0):
     distance = float(np.linalg.norm(states[-1][:2] - targets[-1]))
     if not distance <= GOAL_RADIUS:
         raise RuntimeError("Stopped outside delivery zone")
-    return model, np.array(states), distance
+    return model, np.array(states), np.array(commands), distance
