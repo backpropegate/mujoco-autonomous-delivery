@@ -1,0 +1,55 @@
+<mujoco model="Parcel cart">
+  <option timestep="0.002" cone="elliptic" integrator="implicitfast"/>
+  <visual>
+    <global offwidth="896" offheight="640"/>
+    <quality offsamples="2" shadowsize="1024"/>
+    <headlight ambient=".53 .53 .55" diffuse=".35 .35 .35" specular=".1 .1 .1"/>
+  </visual>
+  <default>
+    <geom type="box" friction="1 .002 .001"/>
+    <default class="paint">
+      <geom contype="0" conaffinity="0" mass="0"/>
+    </default>
+    <default class="skid">
+      <geom type="sphere" size=".027" friction=".002 .0001 .0001" mass=".02"/>
+    </default>
+  </default>
+  <asset>
+    <texture name="tiles" type="2d" builtin="checker" rgb1=".75 .8 .82" rgb2=".79 .83 .85" width="128" height="128"/>
+    <material name="floor" texture="tiles" texrepeat="1 1" texuniform="true" specular="0"/>
+  </asset>
+  <worldbody>
+    <camera name="map" pos="0 -3 8" xyaxes="1 0 0 0 8 3" fovy="36"/>
+    <light pos="-3 -4 7" dir=".35 .45 -1" diffuse=".45 .43 .40"/>
+    <geom type="plane" size="0 0 .1" material="floor" friction=".002 .0001 .0001"/>
+    <geom name="shelf" pos="0 0 .29" size=".94 .36 .29" rgba=".12 .19 .29 1"/>
+    <geom class="paint" pos="0 0 .59" size=".97 .38 .02" rgba=".22 .32 .41 1"/>
+    <geom class="paint" pos="0 -.35 .62" size=".93 .02 .01" rgba="1 .63 .15 1"/>
+    <geom class="paint" pos="0 .35 .62" size=".93 .02 .01" rgba="1 .63 .15 1"/>
+    <geom class="paint" name="dock1" pos="-2 1.72 .002" size=".55 .49 .002"/>
+    <geom class="paint" name="dock2" pos="0 1.72 .002" size=".55 .49 .002"/>
+    <geom class="paint" name="dock3" pos="2 1.72 .002" size=".55 .49 .002"/>
+    <body name="cart" pos="0 -1.98 .105">
+      <freejoint/>
+      <geom size=".21 .255 .07" pos="0 0 .045" mass="2" rgba=".03 .16 .28 1"/>
+      <geom size=".22 .25 .025" pos="0 0 .14" mass=".3" rgba=".98 .99 1 1"/>
+      <geom pos="0 .218 .17" size=".155 .023 .012" mass=".01" rgba=".0 .83 .79 1"/>
+      <geom pos="0 -.03 .265" size=".16 .15 .1" mass=".4" rgba=".94 .53 .17 1"/>
+      <geom class="paint" pos="0 -.03 .367" size=".03 .15 .003" rgba="1 .86 .54 1"/>
+      <geom class="skid" pos="0 .21 -.073"/>
+      <geom class="skid" pos="0 -.21 -.073"/>
+      <body pos="-.24 0 0">
+        <joint name="left" type="hinge" axis="-1 0 0"/>
+        <geom type="cylinder" euler="0 90 0" size=".1 .033" mass=".2" rgba=".05 .07 .1 1"/>
+      </body>
+      <body pos=".24 0 0">
+        <joint name="right" type="hinge" axis="-1 0 0"/>
+        <geom type="cylinder" euler="0 90 0" size=".1 .033" mass=".2" rgba=".05 .07 .1 1"/>
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <velocity joint="left" kv=".6" ctrlrange="-6 6"/>
+    <velocity joint="right" kv=".6" ctrlrange="-6 6"/>
+  </actuator>
+</mujoco>
