@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fleet lab · MuJoCo</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eef2f3;color:#152c3c;font:15px system-ui,sans-serif}
+main{max-width:1140px;margin:auto;padding:24px}
+header,nav,.line,.bar,.foot,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.line,.foot,.row{justify-content:space-between}
+header{padding-bottom:18px;border-bottom:1px solid #d3dfe2}
+h1{font-size:29px;letter-spacing:-1px;margin:0}
+small,.cap{font-size:12px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase}
+small{color:#087c75}
+#tag{font-size:13px;padding:6px 12px;border-radius:20px;color:white;background:#173446;font-weight:600}
+nav{margin:18px 0}
+button,select{font:inherit;font-size:14px;font-weight:600;background:white;color:inherit;border:1px solid #cdd9dc;border-radius:8px;padding:9px 13px;cursor:pointer}
+button:hover,select:hover{border-color:#087c75}
+button:focus-visible,select:focus-visible{outline:3px solid #53c8bc}
+nav button[aria-pressed=true],#play{background:#08796f;color:white;border-color:#08796f}
+#mode{margin-left:auto}
+section{display:grid;grid-template-columns:minmax(0,1fr) 309px;gap:16px}
+article,aside{background:white;border:1px solid #dce5e8;border-radius:14px;overflow:hidden}
+.line{padding:14px 18px}
+#status{font-weight:700}
+#map{display:block;width:100%;background:#e3ebed;touch-action:manipulation}
+.bar{padding:14px 16px}
+#play{min-width:91px}
+input{accent-color:#08796f;min-width:60px;flex:1}
+time{font-size:14px;font-weight:650;font-variant-numeric:tabular-nums}
+aside{padding:18px;display:flex;flex-direction:column}
+h2{font-size:17px;margin:0 0 12px}
+.unit{padding:11px 10px;margin:0 0 8px;border:1px solid #dfe6e9;border-radius:10px}
+.unit.selected{background:#f2fcfa;border-color:#08796f}
+.unit button{padding:4px 8px;font-size:12px}
+.pick{border:0;background:transparent;padding:0!important;font-size:14px!important}
+.dot{display:inline-block;color:white;background:var(--c);width:24px;height:24px;line-height:24px;text-align:center;border-radius:7px;margin-right:7px}
+.stats{display:flex;justify-content:space-between;font-size:13px;margin-top:7px;color:#536775}
+.stats strong{color:#173446}
+.stats strong[data-s=Yielding]{color:#a8520c}
+.stats strong[data-s=Arrived],.stats strong[data-s=Detour]{color:#077468}
+#summary{margin-top:auto}
+.metric{border-top:1px solid #dee6e9;padding-top:10px;margin-top:10px;display:flex;justify-content:space-between;font-size:14px}
+#hint{font-size:14px;color:#415767;line-height:1.45;margin:7px 0 12px}
+.foot{padding:13px 2px;font-size:13px;color:#526875}
+#note{color:#9f311e}
+[hidden]{display:none!important}
+@media(max-width:860px){section{grid-template-columns:1fr}main{padding:12px}nav,.bar{gap:7px}nav select{margin-left:0}button,select{padding:8px}#units{display:grid;grid-template-columns:repeat(auto-fit,minmax(219px,1fr));gap:6px}}
+</style>
+<main>
+<header><div><small>MuJoCo &nbsp; / &nbsp; Physical AI</small><h1>Fleet lab</h1></div><span id="tag"></span></header>
+<nav id="cases" aria-label="Scenarios"><select id="count" aria-label="Junction robots" hidden><option value="4">4 robots</option><option value="3">3 robots</option></select><select id="mode" aria-label="Coordination mode"><option>Coordinated</option><option>Independent</option></select></nav>
+<section>
+<article>
+<div class="line"><span class="cap" id="name"></span><span id="status" aria-live="polite"></span></div>
+<svg id="map" viewBox="0 0 720 548" aria-label="Top view of the warehouse">
+<defs>
+<pattern id="grid" x="10" y="24" width="50" height="50" patternUnits="userSpaceOnUse"><path d="M50 0H0V50" fill="none" stroke="#c6d3d9"/></pattern>
+<pattern id="stripe" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="rotate(35)"><rect width="14" height="14" fill="#ffd06f"/><rect width="7" height="14" fill="#4c432f"/></pattern>
+<g id="rack"><rect x="-44" y="-32" width="88" height="72" rx="5" fill="#172d4140"/>
+<rect x="-44" y="-36" width="88" height="72" rx="5" fill="#365368"/>
+<path d="M-39 -29H39M-39 29H39" stroke="#9bb1be" stroke-width="3"/>
+<rect x="-36" y="-21" width="33" height="42" fill="#8ca6b6" rx="2"/><rect x="3" y="-21" width="33" height="42" fill="#7495a9" rx="2"/>
+<path d="M-20 -21V21M20 -21V21" stroke="#d4dde0" stroke-width="5"/></g>
+</defs>
+<rect width="720" height="548" fill="url(#grid)"/>
+<rect x="12" y="12" width="696" height="524" fill="none" stroke="#a5bac3" stroke-width="2" rx="9"/>
+<g id="fixtures"></g><g id="scene"></g>
+</svg>
+<div class="bar">
+<button id="play">Run</button><button id="reset">Reset</button>
+<select id="speed" aria-label="Playback speed"><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
+<input id="seek" aria-label="Replay timeline" type="range" value="0" min="0" hidden>
+<time id="clock"></time>
+</div>
+</article>
+<aside><h2>Robot activity</h2><div id="units"></div>
+<p id="hint"></p><div id="note" role="alert"></div>
+<div id="summary">
+<div class="metric">Arrivals <b id="done"></b></div>
+<div class="metric" title="Closest pair of centers sampled every 100 ms, including the shuttle.">Min. center distance <b id="gap"></b></div>
+<div class="metric">Reroutes <b id="changes"></b></div>
+</div></aside>
+</section>
+<div class="foot"><span>Solid line = actual path &nbsp; · &nbsp; Dashed = planned route &nbsp; · &nbsp; Ring = destination</span><span>Grid 0.5 m &nbsp; / &nbsp; MLP 100 Hz</span></div>
+</main>
+<script>
+const cfg=/*CONFIG*/;
+const $=id=>document.getElementById(id), replay=cfg.replays, names='ABCD';
+let scenario=cfg.cases[0], selected=0, frames=[], index=0, playing=false, queue=Promise.resolve(), timer;
+const X=x=>360+100*x, Y=y=>274-100*y;
+$('tag').textContent=replay?'Recorded experiment':'Live simulation';
+$('seek').hidden=!replay;
+$('fixtures').innerHTML=cfg.racks.map(([x,y])=>`<use href="#rack" x="${X(x)}" y="${Y(y)}"/>`).join('');
+function enqueue(fn){
+  queue=queue.then(fn).catch(err=>{pause();$('note').textContent=err.message});
+}
+async function request(action,args={}){
+  const res=await fetch('/simulation',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...args})});
+  const data=await res.json();
+  if(!res.ok)throw Error(data.error);
+  return data;
+}
+function pause(){
+  playing=false;clearTimeout(timer);
+  $('play').textContent=frames[index]?.result==='Running'?'Run':'Restart';
+}
+function schedule(){
+  const started=performance.now();
+  enqueue(async()=>{
+    if(!playing)return;
+    if(!replay)frames.push(await request('step'));
+    index++;
+    draw();
+    if(playing)timer=setTimeout(schedule,Math.max(0,cfg.dt*1000/+$('speed').value-(performance.now()-started)));
+  });
+}
+async function reset(){
+  pause();selected=0;index=0;$('note').textContent='';
+  $('count').hidden=!!replay||scenario!=='Junction';
+  frames=replay?replay[scenario][$('mode').value]:[await request('reset',{case:scenario,count:+$('count').value,mode:$('mode').value})];
+  $('seek').max=frames.length-1;
+  $('name').textContent=scenario+'  /  '+$('mode').value;
+  for(const b of $('cases').querySelectorAll('button'))b.setAttribute('aria-pressed',b.textContent===scenario);
+  $('units').innerHTML=frames[0].robots.map((r,i)=>`<div class="unit" id="unit${i}">
+    <div class="row"><button class="pick" id="pick${i}"><span class="dot" style="--c:${cfg.colors[i]}">${names[i]}</span>Robot ${names[i]}</button>
+    <button id="hold${i}" ${replay?'hidden':''}>Hold</button></div>
+    <div class="stats"><strong id="state${i}"></strong><span id="wait${i}"></span></div></div>`).join('');
+  frames[0].robots.forEach((r,i)=>{
+    $('pick'+i).onclick=()=>{selected=i;draw()};
+    $('hold'+i).onclick=()=>control('hold',{index:i});
+  });
+  draw();pause();
+}
+function control(action,args){
+  enqueue(async()=>{frames[index]=await request(action,args);$('note').textContent='';draw()});
+}
+function draw(){
+  const frame=frames[index], robots=frame.robots, end=frame.result!=='Running';
+  if(end)pause();
+  $('seek').value=index;
+  $('clock').textContent=frame.time.toFixed(2)+' s';
+  $('status').textContent=end?frame.result:playing?'Running':'Paused';
+  $('status').style.color=frame.result==='Contact'?'#af3725':'#08756b';
+  $('gap').textContent=frame.minimum===null?'—':frame.minimum.toFixed(2)+' m';
+  $('done').textContent=robots.filter(r=>r.state==='Arrived').length+' / '+robots.length;
+  $('changes').textContent=robots.reduce((s,r)=>s+r.turns,0);
+  let routes='', bodies='';
+  robots.forEach((r,i)=>{
+    const x=X(r.x),y=Y(r.y),c=cfg.colors[i],gx=X(r.goal[0]),gy=Y(r.goal[1]);
+    const trail=frames.slice(0,index+1).map(f=>X(f.robots[i].x)+','+Y(f.robots[i].y)).join(' ');
+    const path=r.path.map(([a,b])=>X(a)+','+Y(b)).join(' ');
+    routes+=`<g fill="none" stroke="${c}" stroke-width="3">
+      <polyline points="${trail}" stroke-width="4" opacity=".8"/>
+      <polyline points="${x},${y} ${path}" stroke-dasharray="8 7" opacity=".75"/>
+      <circle cx="${gx}" cy="${gy}" r="21" fill="${c}" fill-opacity=".12"/>
+      </g><text x="${gx}" y="${gy+6}" text-anchor="middle" fill="${c}" font-weight="bold" font-size="17">${names[i]}</text>`;
+    bodies+=`<g transform="translate(${x} ${y})" data-index="${i}">
+      ${selected===i?'<circle r="37" fill="none" stroke="'+c+'" stroke-width="2" opacity=".6"/>':''}
+      <g transform="rotate(${r.angle})">
+      <rect x="-27" y="-12" width="54" height="24" rx="4" fill="#152c3c"/>
+      <rect x="-21" y="-25" width="42" height="50" rx="7" stroke="#fff" stroke-width="3" fill="${c}"/>
+      <path fill="white" d="M-8 -15L0 -22L8 -15Z"/></g>
+      <text text-anchor="middle" y="7" font-weight="800" font-size="21" fill="white">${names[i]}</text></g>`;
+    $('state'+i).textContent=r.state;$('state'+i).dataset.s=r.state;
+    $('wait'+i).textContent=r.wait.toFixed(1)+' s yielded';
+    $('hold'+i).textContent=r.state==='Held'?'Release':'Hold';
+    $('hold'+i).disabled=end||r.state==='Arrived';
+    $('unit'+i).classList.toggle('selected',i===selected);
+  });
+  if(frame.shuttle!==null)routes+=`<rect x="${X(frame.shuttle)-28}" y="252" width="56" height="44" rx="5" fill="url(#stripe)" stroke="#49391a" stroke-width="2"/>`;
+  $('scene').innerHTML=routes+bodies;
+  $('hint').textContent=(scenario==='Shuttle'?'The striped shuttle never yields. ':'')+
+    (replay?'Select a robot to highlight it. Switch modes to compare the same starting layout.':
+    'Select a robot, then click open floor to redirect '+names[selected]+'. Hold stops one cart. Pause freezes the entire world.');
+  if(!playing)pause();
+}
+$('map').onclick=e=>{
+  const unit=e.target.closest('[data-index]');
+  if(unit){selected=+unit.dataset.index;draw();return}
+  if(replay||['Contact','Timeout'].includes(frames[index].result))return;
+  const p=new DOMPoint(e.clientX,e.clientY).matrixTransform($('map').getScreenCTM().inverse());
+  control('goal',{index:selected,x:(p.x-360)/100,y:(274-p.y)/100});
+};
+$('map').style.cursor=replay?'pointer':'crosshair';
+for(const name of cfg.cases){
+  const b=document.createElement('button');b.textContent=name;
+  b.onclick=()=>{pause();enqueue(()=>{scenario=name;return reset()})};
+  $('cases').insertBefore(b,$('count'));
+}
+$('count').onchange=$('mode').onchange=$('reset').onclick=()=>{pause();enqueue(reset)};
+$('seek').oninput=()=>{pause();index=+$('seek').value;draw()};
+$('play').onclick=()=>{if(playing){pause();draw();return}
+  enqueue(async()=>{if(frames[index].result!=='Running')await reset();
+    playing=true;$('play').textContent='Pause';schedule()})
+};
+enqueue(reset);
+</script>
+</html>

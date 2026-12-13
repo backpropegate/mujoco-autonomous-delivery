@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>自律配送ロボット · CNN + MLP</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#091927;color:#fff;font:15px system-ui,sans-serif}
+main{max-width:1280px;margin:auto}
+nav,footer,.group,.cart{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+nav,footer{padding:14px 20px;justify-content:space-between}
+small{color:#56edd1;font-weight:700;letter-spacing:1.5px}
+label,p{color:#b5cbd7}
+button,select,input{padding:8px;border:1px solid #486073;background:#18334a;color:white;border-radius:7px;font:inherit}
+button,select{cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+button:hover:enabled,button:focus-visible{border-color:#56edd1}
+#play{font-weight:bold;min-width:105px;background:#56edd1;color:#102436;border:0}
+#view{display:block;background:#102436;width:100%;aspect-ratio:16/9}
+#units{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr));gap:10px;padding:0 20px}
+.cart{background:#102436;padding:12px;gap:6px;justify-content:space-around}
+input{width:72px;padding:6px;font-variant-numeric:tabular-nums}
+.cart button{font-size:13px}
+.hold{min-width:54px}
+.held{color:#ffd27a}
+#note{color:#ffd27a}
+p{font-size:13px;padding:0 20px}
+</style>
+<main>
+<nav>
+<small>PHYSICAL AI &nbsp; / &nbsp; MuJoCo</small>
+<div class="group">
+<select id="count" aria-label="台数"><option value="2">2 台</option><option value="3">3 台</option><option value="4">4 台</option></select>
+<select id="mode" aria-label="協調"><option value="Coordinated">協調あり</option><option value="Independent">協調なし</option></select>
+<label>SEED <input id="seed" type="number" min="0" max="999999"></label>
+<button id="reset">初期化</button>
+</div>
+</nav>
+<img id="view" alt="MuJoCo / CNN で伝票を読み取り中…">
+<footer>
+<div class="group"><button id="play" disabled>再生</button><button id="step" disabled>0.1 秒進む</button>
+<select id="speed" aria-label="再生速度"><option value="1">1×</option><option value="2">2×</option></select></div>
+<span id="note" role="status"></span>
+</footer>
+<div id="units"></div>
+<p>各車の手書き伝票は MNIST の画像番号（左・右、0〜9999）で指定します。「読取」で宛先を変更。「待機」でその車だけ停止します。台数を変えると標準の棚配置と伝票に戻ります。</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let active=false, timer, state;
+function pause(){
+  clearTimeout(timer);active=false;$('play').textContent='再生';
+}
+function inputs(i){
+  return ['a','b'].map(k=>$(k+i).valueAsNumber);
+}
+function units(pairs){
+  $('units').innerHTML=pairs.map(([a,b],i)=>`<div class="cart">
+   <b>${'ABCD'[i]}</b>
+   <input id="a${i}" aria-label="Robot ${i+1} left" type="number" value="${a}" min="0" max="9999">
+   <input id="b${i}" aria-label="Robot ${i+1} right" type="number" value="${b}" min="0" max="9999">
+   <button id="read${i}">読取</button><button class="hold" id="hold${i}"></button></div>`).join('');
+  pairs.forEach((pair,i)=>{
+    $('read'+i).onclick=()=>{pause();send('label',{index:i,indices:inputs(i)})};
+    $('hold'+i).onclick=()=>send('hold',{index:i});
+  });
+}
+let pending=Promise.resolve();
+function send(action,args={}){
+  pending=pending.then(async()=>{
+    const res=await fetch('/simulation',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({action,...args})});
+    const data=await res.json();
+    if(!res.ok)throw Error(data.error||'Simulation error');
+    state=data;
+    $('view').src='data:image/jpeg;base64,'+state.frame;
+    if(action==='reset'){units(state.pairs);$('seed').value=state.seed}
+    const finished=state.result!=='Running';
+    if(finished)pause();
+    $('play').disabled=finished;
+    $('step').disabled=finished;
+    state.held.forEach((held,i)=>{
+      const hold=$('hold'+i);hold.textContent=held?'再開':'待機';
+      hold.classList.toggle('held',held);hold.disabled=finished;
+      $('read'+i).disabled=finished;
+    });
+    $('note').textContent=finished?'終了 · 初期化で再試行':active?'走行中':'一時停止中';
+  }).catch(e=>{pause();$('note').textContent=e.message});
+  return pending;
+}
+async function tick(){
+  const t=performance.now();
+  await send('step');
+  if(active)timer=setTimeout(tick,Math.max(0,100/+$('speed').value-(performance.now()-t)));
+}
+function reset(defaults=false){
+  pause();
+  const args={count:+$('count').value,mode:$('mode').value};
+  if(!defaults&&state){
+    args.seed=$('seed').valueAsNumber;
+    args.pairs=state.pairs.map((_,i)=>inputs(i));
+  }
+  send('reset',args);
+}
+$('play').onclick=()=>{if(active){pause();$('note').textContent='一時停止中'}else{
+  active=true;$('play').textContent='一時停止';tick()
+}};
+$('step').onclick=()=>{pause();send('step')};
+$('count').onchange=()=>reset(true);
+$('mode').onchange=$('reset').onclick=()=>reset();
+reset(true);
+</script>
+</html>
