@@ -17,8 +17,7 @@ PRESETS = {
 
 @lru_cache(maxsize=1)
 def reader():
-    session, images, _ = digits.load()
-    return session, images
+    return digits.load()
 
 
 @dataclass
@@ -29,7 +28,7 @@ class Order:
 
 
 def read_order(indices):
-    session, images = reader()
+    session, images, _ = reader()
     if len(indices) != 2 or any(type(i) is not int or not 0 <= i < len(images) for i in indices):
         raise ValueError("Use two MNIST image indices between 0 and 9999.")
     image = np.hstack(images[list(indices)])
@@ -50,6 +49,23 @@ class Delivery(Fleet):
         jobs = [((x, -1.98), robot.BAYS[c]) for x, c in zip(starts, codes)]
         super().__init__("Delivery", pilot, coordinated, jobs=jobs,
                          racks=robot.random_shelves(self.seed), codes=codes)
+
+    def evaluation(self):
+        """Score the final orders after navigation, never during dispatch or control."""
+        if self.result == "Running":
+            raise ValueError("Delivery evaluation requires a finished run")
+        _, _, labels = reader()
+        expected = [10 * int(labels[a]) + int(labels[b]) for a, b in
+                    (order.indices for order in self.orders)]
+        mismatches = [name for name, order, target in zip("ABCD", self.orders, expected)
+                      if order.code != target]
+        delivery = "Incomplete"
+        if self.result == "Complete":
+            delivery = "Misdelivery" if mismatches else "Correct"
+        return dict(result=self.result, delivery_result=delivery,
+                    predictions=" ".join(str(order.code) for order in self.orders),
+                    reference_bays=" ".join(f"{code:02d}" for code in expected),
+                    misread_carts=" ".join(mismatches))
 
     def relabel(self, index, indices):
         """Commit a replacement order only after recognition and routing succeed."""

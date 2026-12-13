@@ -85,6 +85,29 @@ python -m src.fleet_lab
 
 `python -m src.fleet_lab --export` で 6 走行を記録します。`outputs/fleet_replay.html` を開くと、サーバーを停止した後も各走行を選んで再生できます。
 
+### 全車到着と配送成功の違い
+
+走行中は CNN の予測だけで宛先を決めます。終了後に `Delivery.evaluation()` が各車の最後に受理した伝票を MNIST の正解ラベルと照合します。[配送実験](docs/fleet_delivery.csv) と [棚配置の比較](docs/delivery_sweep.csv) の CSV では次の列を確認できます。
+
+| 列 | 意味 |
+|---|---|
+| `result` | 予測した区画への全車到着（`Complete`）、接触（`Contact`）、時間切れ（`Timeout`） |
+| `delivery_result` | 全車到着かつ全車正解なら `Correct`、全車到着でも誤読があれば `Misdelivery`、接触・時間切れなら `Incomplete` |
+| `predictions` / `reference_bays` | A 車から順に、CNN が予測した区画と正解の区画 |
+| `misread_carts` | 誤読した車両の記号。全車正解なら空欄 |
+
+例えば [課題 #2](https://github.com/backpropegate/mujoco-autonomous-delivery/issues/2) の伝票では、A 車は 14 番を 12 番と読み、B 車は 24 番を正しく読みます。両車は 21.9 秒で予測先に到着しますが、A 車の誤配送があるため配送成功には数えません。
+
+```python
+from src import steering
+from src.delivery import Delivery
+
+fleet = Delivery(steering.load(), pairs=((2, 247), (35, 4)))
+while fleet.result == "Running":
+    fleet.advance()
+print(fleet.evaluation())
+```
+
 ### 協調の仕組み
 
 MLP が受け取るのは次の目標点までの距離と相対方位だけです。走行中に重みは更新しません。[協調制御](src/fleet.py) は毎秒 10 回、シミュレーター上の位置と進行予定から、車両同士が最も近づく時刻と距離を予測します。倉庫では次の目標点まで、最長 3 秒先を見ます。

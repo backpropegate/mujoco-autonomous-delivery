@@ -1,19 +1,20 @@
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 
 from src import robot, steering
 from src.delivery import Delivery, PRESETS
 from src.fleet import BUFFER
+from src.delivery_video import summary_lines
 
 
 class DeliveryTests(unittest.TestCase):
     def test_seed_two_recovers_from_mutual_yield(self):
         # Keep the real preset routes and physics without requiring an MNIST download.
         images = np.zeros((36, 28, 28), dtype=np.uint8)
-        with patch("src.delivery.reader", return_value=(None, images)), \
+        with patch("src.delivery.reader", return_value=(None, images, None)), \
                 patch("src.digits.address", side_effect=[12, 24]):
             fleet = Delivery(steering.load(), count=2, coordinated=True, seed=2)
         start = fleet.positions()
@@ -30,7 +31,7 @@ class DeliveryTests(unittest.TestCase):
     def test_cnn_controls_actual_routes_and_docks(self):
         # Feed arbitrary cells and deliberately change the CNN result.
         images = np.arange(8*28*28, dtype=np.uint8).reshape(8, 28, 28)
-        with patch("src.delivery.reader", return_value=(None, images)), \
+        with patch("src.delivery.reader", return_value=(None, images, None)), \
                 patch("src.digits.address", side_effect=[13, 22, 21, 13, 61]) as cnn:
             f = Delivery(steering.load(), pairs=((0, 3), (4, 7)))
             np.testing.assert_array_equal(cnn.call_args_list[0].args[1], np.hstack(images[[0, 3]]))
@@ -45,9 +46,45 @@ class DeliveryTests(unittest.TestCase):
                 self.assertEqual(f.jobs[1].goal, robot.BAYS[21])
                 self.assertEqual(f.orders[1].code, 21)
 
-    @unittest.skipUnless(all((Path(".cache") / name).exists() for name in
-                             ("mnist.onnx", "t10k-images-idx3-ubyte.gz", "t10k-labels-idx1-ubyte.gz")),
-                         "Run the delivery demo once to cache MNIST and the ONNX model")
+    def test_reference_labels_used_only_after_run_and_after_relabel(self):
+        images = np.zeros((8, 28, 28), dtype=np.uint8)
+        labels = MagicMock()
+        with patch("src.delivery.reader", return_value=(None, images, labels)), \
+                patch("src.digits.address", side_effect=[12, 24, 13]):
+            f = Delivery(steering.load(), pairs=((0, 1), (2, 3)))
+            f.relabel(0, (4, 5))
+            with self.assertRaises(ValueError):
+                f.evaluation()
+            f.advance()
+            labels.__getitem__.assert_not_called()
+            labels.__getitem__.side_effect = {4: 1, 5: 4, 2: 2, 3: 4}.__getitem__
+            f.result = "Complete"
+            self.assertEqual(f.evaluation()["delivery_result"], "Misdelivery")
+            for status in ("Contact", "Timeout"):
+                f.result = status
+                row = f.evaluation()
+                self.assertEqual(row["reference_bays"], "14 24")
+                self.assertEqual(row["predictions"], "13 24")
+                self.assertEqual(row["misread_carts"], "A")
+                self.assertEqual(row["delivery_result"], "Incomplete")
+
+
+@unittest.skipUnless(all((Path(".cache") / name).exists() for name in
+                         ("mnist.onnx", "t10k-images-idx3-ubyte.gz", "t10k-labels-idx1-ubyte.gz")),
+                     "Run the delivery demo once to cache MNIST and the ONNX model")
+class RealDeliveryTests(unittest.TestCase):
+    def test_wrong_valid_bay_is_a_misdelivery(self):
+        f = Delivery(steering.load(), pairs=((2, 247), (35, 4)))
+        self.assertEqual(f.jobs[0].goal, robot.BAYS[12])
+        while f.result == "Running":
+            f.advance()
+        row = f.evaluation()
+        self.assertEqual(row, dict(result="Complete", delivery_result="Misdelivery",
+                                   predictions="12 24", reference_bays="14 24", misread_carts="A"))
+        summary = summary_lines([dict(row, coordinated=True)])[1]
+        self.assertIn("全車到着 1/1", summary)
+        self.assertIn("配送成功 0/1", summary)
+
     def test_real_labels_and_arrivals(self):
         pilot = steering.load()
         for count, expected in [(2, [12, 24]), (3, [12, 14, 24]), (4, [11, 13, 21, 23])]:
@@ -58,5 +95,7 @@ class DeliveryTests(unittest.TestCase):
                 while f.result == "Running":
                     f.advance()
                 self.assertEqual(f.result, "Complete")
+                self.assertEqual(f.evaluation()["delivery_result"], "Correct")
+                self.assertEqual(f.evaluation()["misread_carts"], "")
                 for pos, code in zip(f.positions(), expected):
                     self.assertLessEqual(np.linalg.norm(pos - robot.BAYS[code]), robot.GOAL_RADIUS)

@@ -84,9 +84,12 @@ class DeliveryView:
                 d.line((1087, y+216, 1087, y+232), "white", 2)
             elif len(f.jobs) == 3:
                 label(d, (925, y+142), f"{v:.2f} m/s     {w:+.2f} rad/s", 17, PALE)
-        accent = RED if f.result in ("Contact", "Timeout") else MINT
+        misread = f.evaluation()["misread_carts"] if f.result == "Complete" else ""
+        accent = RED if misread or f.result in ("Contact", "Timeout") else MINT
         d.rounded_rectangle((925, 615, 1250, 664), 10, fill=accent)
         status = RESULTS[f.result] if f.tick else "出発準備"
+        if misread:
+            status = f"誤配送 {misread}"
         label(d, (1087, 638), f"{status}    {f.data.time:04.1f} 秒", 22, INK, True, "mm")
         label(d, (925, 691), f"棚 {len(f.racks)} 台   /   SEED {f.seed}", 17, PALE)
         return frame
@@ -124,6 +127,16 @@ player.ontimeupdate=()=>buttons.forEach((b,i)=>{
 </script></html>"""
     path.with_name("fleet_replay.html").write_text(
         html.replace("BUTTONS", "".join(buttons)).replace("VIDEO", video), encoding="utf-8")
+
+
+def summary_lines(rows):
+    lines = []
+    for mode, title in ((False, "協調なし"), (True, "協調あり")):
+        runs = [row for row in rows if row["coordinated"] == mode]
+        arrivals = sum(row["result"] == "Complete" for row in runs)
+        correct = sum(row["delivery_result"] == "Correct" for row in runs)
+        lines.append(f"{title}　全車到着 {arrivals}/{len(runs)}　配送成功 {correct}/{len(runs)}")
+    return lines + ["全車到着は CNN の予測先で判定。", "全車の宛先も正しければ配送成功。"]
 
 
 def export(folder=Path("outputs"), *, pilot=None):
@@ -166,17 +179,10 @@ def export(folder=Path("outputs"), *, pilot=None):
                 finally:
                     view.close()
                 rows.append(dict(start_s=start, robots=count, seed=f.seed, coordinated=coordinated,
-                                 predictions=" ".join(str(o.code) for o in f.orders),
-                                 result=f.result, seconds=round(f.data.time, 3),
+                                 **f.evaluation(), seconds=round(f.data.time, 3),
                                  yield_robot_s=round(sum(j.wait_s for j in f.jobs), 1)))
                 print(rows[-1], flush=True)
-        lines = []
-        for mode, title in ((False, "協調なし"), (True, "協調あり")):
-            runs = [r for r in rows if r["coordinated"] == mode]
-            arrivals = sum(r["result"] == "Complete" for r in runs)
-            lines.append(f"{title}    全車到着 {arrivals} / {len(runs)} 回")
-        hold(card(image, "配送結果", lines + [
-            "CNN と MLP の重みは共通です。", "協調時は進路を予測し、待機・迂回。"]), 7)
+        hold(card(image, "配送結果", summary_lines(rows)), 7)
     finally:
         writer.close()
     with (folder/"fleet_delivery.csv").open("w", newline="", encoding="utf-8") as fp:

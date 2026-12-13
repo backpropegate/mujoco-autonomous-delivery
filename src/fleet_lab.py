@@ -81,6 +81,7 @@ def delivery_snapshot(view):
     view.frame(live=True).save(buf, "JPEG", quality=90)
     f = view.f
     return dict(frame=base64.b64encode(buf.getvalue()).decode("ascii"),
+                evaluation=f.evaluation() if f.result != "Running" else None,
                 result=f.result, held=[j.held for j in f.jobs],
                 pairs=[o.indices for o in f.orders], seed=f.seed)
 

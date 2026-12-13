@@ -1,61 +1,61 @@
-robots,seed,coordinated,result,seconds,min_center_m
-2,0,False,Complete,27.6,1.853
-2,1,False,Complete,28.6,1.793
-2,2,False,Contact,3.998,0.584
-2,3,False,Contact,3.994,0.562
-2,4,False,Contact,3.974,0.567
-2,5,False,Complete,21.9,0.643
-2,6,False,Complete,21.8,1.933
-2,7,False,Complete,26.0,1.675
-2,8,False,Complete,20.4,1.95
-2,9,False,Contact,4.058,0.538
-2,0,True,Complete,27.6,1.853
-2,1,True,Complete,28.6,1.793
-2,2,True,Complete,25.3,0.88
-2,3,True,Timeout,45.0,1.737
-2,4,True,Timeout,45.0,1.73
-2,5,True,Complete,23.2,0.919
-2,6,True,Complete,21.8,1.933
-2,7,True,Complete,26.0,1.675
-2,8,True,Complete,20.4,1.95
-2,9,True,Timeout,45.0,1.811
-3,0,False,Contact,30.912,0.559
-3,1,False,Complete,40.3,0.618
-3,2,False,Complete,19.1,1.093
-3,3,False,Complete,20.5,1.051
-3,4,False,Contact,18.514,0.548
-3,5,False,Contact,17.958,0.583
-3,6,False,Complete,19.0,1.318
-3,7,False,Contact,29.836,0.653
-3,8,False,Complete,27.6,0.598
-3,9,False,Contact,20.17,0.591
-3,0,True,Complete,43.0,0.985
-3,1,True,Timeout,45.0,1.469
-3,2,True,Complete,19.1,1.093
-3,3,True,Complete,20.5,1.051
-3,4,True,Timeout,45.0,1.423
-3,5,True,Complete,32.9,0.984
-3,6,True,Complete,19.0,1.318
-3,7,True,Complete,43.1,0.984
-3,8,True,Timeout,45.0,0.889
-3,9,True,Timeout,45.0,1.07
-4,0,False,Contact,24.298,0.581
-4,1,False,Contact,32.014,0.613
-4,2,False,Contact,3.264,0.56
-4,3,False,Complete,21.4,0.721
-4,4,False,Contact,16.03,0.593
-4,5,False,Contact,4.384,0.638
-4,6,False,Complete,20.1,1.114
-4,7,False,Contact,32.88,0.575
-4,8,False,Contact,24.538,0.598
-4,9,False,Complete,22.3,0.642
-4,0,True,Timeout,45.0,0.845
-4,1,True,Timeout,45.0,1.011
-4,2,True,Timeout,45.0,0.904
-4,3,True,Timeout,45.0,1.113
-4,4,True,Timeout,45.0,0.85
-4,5,True,Timeout,45.0,0.872
-4,6,True,Complete,20.1,1.114
-4,7,True,Timeout,45.0,0.901
-4,8,True,Timeout,45.0,0.956
-4,9,True,Timeout,45.0,1.312
+robots,seed,coordinated,result,delivery_result,predictions,reference_bays,misread_carts,seconds,min_center_m
+2,0,False,Complete,Correct,12 24,12 24,,27.6,1.853
+2,1,False,Complete,Correct,12 24,12 24,,28.6,1.793
+2,2,False,Contact,Incomplete,12 24,12 24,,3.998,0.584
+2,3,False,Contact,Incomplete,12 24,12 24,,3.994,0.562
+2,4,False,Contact,Incomplete,12 24,12 24,,3.974,0.567
+2,5,False,Complete,Correct,12 24,12 24,,21.9,0.643
+2,6,False,Complete,Correct,12 24,12 24,,21.8,1.933
+2,7,False,Complete,Correct,12 24,12 24,,26.0,1.675
+2,8,False,Complete,Correct,12 24,12 24,,20.4,1.95
+2,9,False,Contact,Incomplete,12 24,12 24,,4.058,0.538
+2,0,True,Complete,Correct,12 24,12 24,,27.6,1.853
+2,1,True,Complete,Correct,12 24,12 24,,28.6,1.793
+2,2,True,Complete,Correct,12 24,12 24,,25.3,0.88
+2,3,True,Timeout,Incomplete,12 24,12 24,,45.0,1.737
+2,4,True,Timeout,Incomplete,12 24,12 24,,45.0,1.73
+2,5,True,Complete,Correct,12 24,12 24,,23.2,0.919
+2,6,True,Complete,Correct,12 24,12 24,,21.8,1.933
+2,7,True,Complete,Correct,12 24,12 24,,26.0,1.675
+2,8,True,Complete,Correct,12 24,12 24,,20.4,1.95
+2,9,True,Timeout,Incomplete,12 24,12 24,,45.0,1.811
+3,0,False,Contact,Incomplete,12 14 24,12 14 24,,30.912,0.559
+3,1,False,Complete,Correct,12 14 24,12 14 24,,40.3,0.618
+3,2,False,Complete,Correct,12 14 24,12 14 24,,19.1,1.093
+3,3,False,Complete,Correct,12 14 24,12 14 24,,20.5,1.051
+3,4,False,Contact,Incomplete,12 14 24,12 14 24,,18.514,0.548
+3,5,False,Contact,Incomplete,12 14 24,12 14 24,,17.958,0.583
+3,6,False,Complete,Correct,12 14 24,12 14 24,,19.0,1.318
+3,7,False,Contact,Incomplete,12 14 24,12 14 24,,29.836,0.653
+3,8,False,Complete,Correct,12 14 24,12 14 24,,27.6,0.598
+3,9,False,Contact,Incomplete,12 14 24,12 14 24,,20.17,0.591
+3,0,True,Complete,Correct,12 14 24,12 14 24,,43.0,0.985
+3,1,True,Timeout,Incomplete,12 14 24,12 14 24,,45.0,1.469
+3,2,True,Complete,Correct,12 14 24,12 14 24,,19.1,1.093
+3,3,True,Complete,Correct,12 14 24,12 14 24,,20.5,1.051
+3,4,True,Timeout,Incomplete,12 14 24,12 14 24,,45.0,1.423
+3,5,True,Complete,Correct,12 14 24,12 14 24,,32.9,0.984
+3,6,True,Complete,Correct,12 14 24,12 14 24,,19.0,1.318
+3,7,True,Complete,Correct,12 14 24,12 14 24,,43.1,0.984
+3,8,True,Timeout,Incomplete,12 14 24,12 14 24,,45.0,0.889
+3,9,True,Timeout,Incomplete,12 14 24,12 14 24,,45.0,1.07
+4,0,False,Contact,Incomplete,11 13 21 23,11 13 21 23,,24.298,0.581
+4,1,False,Contact,Incomplete,11 13 21 23,11 13 21 23,,32.014,0.613
+4,2,False,Contact,Incomplete,11 13 21 23,11 13 21 23,,3.264,0.56
+4,3,False,Complete,Correct,11 13 21 23,11 13 21 23,,21.4,0.721
+4,4,False,Contact,Incomplete,11 13 21 23,11 13 21 23,,16.03,0.593
+4,5,False,Contact,Incomplete,11 13 21 23,11 13 21 23,,4.384,0.638
+4,6,False,Complete,Correct,11 13 21 23,11 13 21 23,,20.1,1.114
+4,7,False,Contact,Incomplete,11 13 21 23,11 13 21 23,,32.88,0.575
+4,8,False,Contact,Incomplete,11 13 21 23,11 13 21 23,,24.538,0.598
+4,9,False,Complete,Correct,11 13 21 23,11 13 21 23,,22.3,0.642
+4,0,True,Timeout,Incomplete,11 13 21 23,11 13 21 23,,45.0,0.845
+4,1,True,Timeout,Incomplete,11 13 21 23,11 13 21 23,,45.0,1.011
+4,2,True,Timeout,Incomplete,11 13 21 23,11 13 21 23,,45.0,0.904
+4,3,True,Timeout,Incomplete,11 13 21 23,11 13 21 23,,45.0,1.113
+4,4,True,Timeout,Incomplete,11 13 21 23,11 13 21 23,,45.0,0.85
+4,5,True,Timeout,Incomplete,11 13 21 23,11 13 21 23,,45.0,0.872
+4,6,True,Complete,Correct,11 13 21 23,11 13 21 23,,20.1,1.114
+4,7,True,Timeout,Incomplete,11 13 21 23,11 13 21 23,,45.0,0.901
+4,8,True,Timeout,Incomplete,11 13 21 23,11 13 21 23,,45.0,0.956
+4,9,True,Timeout,Incomplete,11 13 21 23,11 13 21 23,,45.0,1.312
