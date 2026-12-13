@@ -5,7 +5,7 @@ from pathlib import Path
 import imageio_ffmpeg as ffmpeg
 from PIL import Image, ImageDraw, ImageFont
 
-from .robot import FPS, mj, np, route
+from .robot import FPS, TITLES, mj, np
 
 INK, MINT, PALE = "#102436", "#56edd1", "#b5cbd7"
 SIZE = (1280, 720)
@@ -49,7 +49,7 @@ def panel(trial, number):
     label(draw, (1192, 277), str(trial["digit"]), 78, MINT, True, "mm")
     draw.line((936, 379, 1240, 379), fill="#435668", width=2)
     label(draw, (936, 426), f"配送先   {trial['digit']} 番", 36, bold=True)
-    label(draw, (936, 486), "棚の横を通って目的地へ", 22, PALE)
+    label(draw, (936, 486), TITLES[trial["layout"]], 22, PALE)
     return frame
 
 
@@ -63,7 +63,6 @@ def render(model, data, renderer, base, pose, trail, seconds, status):
     for n in (1, 2, 3):
         x, y = project(model.geom(f"dock{n}").pos, data, model)
         label(draw, (x, y - 71), f"{n} 番", 27, INK, True, "mm")
-    label(draw, (448, 370), "保管棚", 24, bold=True, anchor="mm")
     trail.append(project(pose, data, model))
     # End the trace behind the cart, keeping the parcel visible.
     visible = [p for p in trail if (p[0]-trail[-1][0])**2 + (p[1]-trail[-1][1])**2 > 39**2]
@@ -86,7 +85,7 @@ def card(scene, title, lines):
     return page
 
 
-def export(model, trials, folder=Path("outputs")):
+def export(trials, folder=Path("outputs")):
     folder.mkdir(exist_ok=True)
     path = folder / "demo.mp4"
     writer = ffmpeg.write_frames(str(path), SIZE, fps=FPS, codec="libx264",
@@ -98,11 +97,11 @@ def export(model, trials, folder=Path("outputs")):
         for _ in range(seconds * FPS):
             writer.send(raw)
 
-    data = mj.MjData(model)
     try:
-        with mj.Renderer(model, 640, 896) as renderer:
-            for n, trial in enumerate(trials, 1):
-                route(model, trial["digit"])
+        for n, trial in enumerate(trials, 1):
+            model = trial["model"]
+            data = mj.MjData(model)
+            with mj.Renderer(model, 640, 896) as renderer:
                 base = panel(trial, n)
                 trail = []
                 states = trial["states"]
@@ -112,7 +111,7 @@ def export(model, trials, folder=Path("outputs")):
                     if i == 0:
                         if n == 1:
                             hold(card(frame, "手書きで行き先を指定", [
-                                "数字を読み取る自律配送ロボット", "荷物を載せた二輪台車が", "指定された区画まで走ります。"]), 6)
+                                "数字を読み取る自律配送ロボット", "荷物を載せた二輪台車が", "3 種類の倉庫を走ります。"]), 6)
                             hold(card(frame, "画像から走行指令へ", [
                                 "①  学習済み CNN で数字を認識", "②  予測番号から配送先を選択",
                                 "③  左右の車輪を別々に制御", "緑の区画が今回の配送先です。"]), 6)
@@ -122,11 +121,11 @@ def export(model, trials, folder=Path("outputs")):
                     writer.send(frame.tobytes())
                 frame.save(folder / f"run{n}.png")
                 hold(frame, 2)
-            hold(card(frame, "配送結果", [
+        hold(card(frame, "配送結果", [
                 f"{len(trials)} 回の走行で全て指定区画に到着",
                 "保管棚との接触は 0 回",
                 f"中心からの最大距離  {max(t['error'] for t in trials)*100:.1f} cm",
-                "固定した棚と 3 枚の画像で検証"]), 5)
+                "棚の配置を毎回変えて検証"]), 5)
     finally:
         writer.close()
     return path

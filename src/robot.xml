@@ -22,10 +22,7 @@
     <camera name="map" pos="0 -3 8" xyaxes="1 0 0 0 8 3" fovy="36"/>
     <light pos="-3 -4 7" dir=".35 .45 -1" diffuse=".45 .43 .40"/>
     <geom type="plane" size="0 0 .1" material="floor" friction=".002 .0001 .0001"/>
-    <geom name="shelf" pos="0 0 .29" size=".94 .36 .29" rgba=".12 .19 .29 1"/>
-    <geom class="paint" pos="0 0 .59" size=".97 .38 .02" rgba=".22 .32 .41 1"/>
-    <geom class="paint" pos="0 -.35 .62" size=".93 .02 .01" rgba="1 .63 .15 1"/>
-    <geom class="paint" pos="0 .35 .62" size=".93 .02 .01" rgba="1 .63 .15 1"/>
+    <!-- Stationary shelves are added by warehouse() before compilation. -->
     <geom class="paint" name="dock1" pos="-2 1.72 .002" size=".55 .49 .002"/>
     <geom class="paint" name="dock2" pos="0 1.72 .002" size=".55 .49 .002"/>
     <geom class="paint" name="dock3" pos="2 1.72 .002" size=".55 .49 .002"/>
