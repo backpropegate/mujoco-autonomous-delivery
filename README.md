@@ -1,6 +1,6 @@
 # Fleet lab · 複数台の配送ロボット
 
-This experimental branch adds live dispatch for **2–4 carts in one MuJoCo world**. Each robot has separate wheel motors, a goal and a route. The single-robot submission remains on [main](https://github.com/backpropegate/physical_AI_2/tree/main).
+This experimental branch adds live dispatch for **2–4 carts in one MuJoCo world**. Each robot has separate wheel motors, a goal and a route. The single-robot submission remains on [main](https://github.com/backpropegate/mujoco-autonomous-delivery/tree/main).
 
 ## Run the experiment
 
