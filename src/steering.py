@@ -9,7 +9,8 @@ from torch import nn
 from . import robot
 
 LIMITS = (.35, 1.55)  # forward m/s, yaw rad/s
-WEIGHTS = Path("outputs/steering.pt")
+WEIGHTS = Path(__file__).resolve().parents[1] / "models" / "steering.pt"
+TRAINED = Path("outputs/steering.pt")
 
 
 def expert(obs):
@@ -31,7 +32,8 @@ def demonstrations():
     rng = np.random.default_rng(42)
     for i in range(16):
         boxes = robot.random_shelves(10000 + i)
-        robot.drive(boxes, list(robot.BAYS)[i % 8], rng.uniform(-1.8, 1.8), policy=record)
+        robot.drive(boxes, list(robot.BAYS)[i % 8], rng.uniform(-1.8, 1.8), policy=record,
+                    max_segment=None)  # reproduce the original training trajectories
     print(f"Expert samples: {len(rows)}")
 
     # Include off-course inputs which rarely occur in successful expert runs.
@@ -75,12 +77,12 @@ def train():
     with torch.no_grad():
         mse = loss_fn(net(inputs), outputs).item()
     print(f"Training samples: {len(inputs)}, normalized MSE: {mse:.6f}")
-    WEIGHTS.parent.mkdir(exist_ok=True)
-    torch.save(net.state_dict(), WEIGHTS)
+    TRAINED.parent.mkdir(exist_ok=True)
+    torch.save(net.state_dict(), TRAINED)
     return Steering(net)
 
 
-def load():
+def load(path=WEIGHTS):
     net = network()
-    net.load_state_dict(torch.load(WEIGHTS, weights_only=True, map_location="cpu"))
+    net.load_state_dict(torch.load(path, weights_only=True, map_location="cpu"))
     return Steering(net)

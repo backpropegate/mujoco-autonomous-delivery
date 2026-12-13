@@ -5,6 +5,7 @@ from pathlib import Path
 import imageio_ffmpeg as ffmpeg
 from PIL import Image, ImageDraw, ImageFont
 
+from . import evaluate, scenarios
 from .steering import LIMITS
 from .robot import BAYS, SAMPLE_HZ, mj, np
 
@@ -100,7 +101,99 @@ def card(scene, title, lines):
     return page
 
 
-def export(trials, folder=Path("outputs")):
+def aisle_frames(replay, split):
+    """Track the cart along +Y. Draw distance ticks in world coordinates."""
+    model, states, outcome = replay
+    model.cam_quat[0] = [2**-.5, 0, 0, 2**-.5]
+    model.cam_pos[0] = [0, 0, 4.3]
+    data = mj.MjData(model)
+    height, width = 296, 896
+    scale = (height/2) / (model.cam_pos[0, 2] * np.tan(np.deg2rad(model.cam_fovy[0]/2)))
+    with mj.Renderer(model, height, width) as renderer:
+        for i, pose in enumerate(states):
+            model.cam_pos[0, 1] = pose[1]
+            data.qpos[:] = pose
+            mj.mj_forward(model, data)
+            renderer.update_scene(data, camera="map")
+            row = Image.new("RGB", (1280, height), INK)
+            row.paste(Image.fromarray(renderer.render()))
+            draw = ImageDraw.Draw(row)
+            distance = pose[1] - states[0, 1]
+            for metre in range(16):
+                x = width/2 + (metre-distance)*scale
+                if 22 < x < width-22:
+                    label(draw, (x, 22), f"{metre} m", 18, INK, True, "mm")
+            path = [(width/2 + (y-pose[1])*scale, height/2 + x*scale)
+                    for x, y in states[:i, :2] if .32 < pose[1]-y < 5]
+            if len(path) > 1:
+                draw.line(path, "#00635a", 5)
+            label(draw, (930, 33), "B    3.75 m ごとに経由点" if split else "A    ゴールを直接指定",
+                  24, MINT if split else PALE, True)
+            status = outcome if i == len(states)-1 else "走行中"
+            accent = "#ff9987" if status == "棚に接触" else MINT
+            label(draw, (930, 92), f"{distance:.1f} / 15 m", 26, bold=True)
+            label(draw, (1240, 92), status, 24, accent, True, "rm")
+            draw.line((933, 145, 1238, 145), "#455e70", 6)
+            end = 933 + 305*distance/15
+            draw.line((933, 145, end, 145), accent, 6)
+            if split:
+                for j in range(1, 4):
+                    x = 933 + 305*j/4
+                    draw.ellipse((x-6, 139, x+6, 151), fill="#ffd27a")
+            draw.ellipse((end-7, 138, end+7, 152), fill="white")
+            label(draw, (930, 200), "中心線からのずれ", 21, PALE)
+            label(draw, (1240, 200), f"{abs(pose[0])*100:.1f} cm", 23, anchor="rm")
+            label(draw, (930, 253), f"シミュレーション   {i/SAMPLE_HZ:.1f} 秒", 20, PALE)
+            yield row
+
+
+def comparison_frames(replays):
+    # Hold the last pose of a finished run while the other continues.
+    top = aisle_frames(replays["direct"], False)
+    bottom = aisle_frames(replays["split"], True)
+    a = b = None
+    for _ in range(max(len(r[1]) for r in replays.values())):
+        a, b = next(top, a), next(bottom, b)
+        frame = Image.new("RGB", SIZE, INK)
+        draw = ImageDraw.Draw(frame)
+        label(draw, (32, 43), "同じ MLP で 15 m の通路を走る", 32, bold=True)
+        label(draw, (595, 43), "通路幅 1.04 m   /   経由点の効果", 22, PALE)
+        draw.rounded_rectangle((1030, 20, 1245, 67), 12, fill="#ffd27a")
+        label(draw, (1137, 42), "2×  /  2倍速再生", 22, INK, True, "mm")
+        frame.paste(a, (0, 90))
+        frame.paste(b, (0, 404))
+        draw.line((915, 394, 1245, 394), "#455e70", 2)
+        yield frame
+
+
+def result_card(trials, summary):
+    page = Image.new("RGB", SIZE, INK)
+    d = ImageDraw.Draw(page)
+    label(d, (65, 78), "PHYSICAL AI    /    実験結果", 23, MINT, True)
+    label(d, (65, 164), f"手書き伝票の配送   {len(trials)} 回すべて成功", 41, bold=True)
+    label(d, (65, 246), "直線通路の追加試験   /   12.5 〜 15 m の 6 条件で到着した回数", 27, PALE)
+    for x, text in [(248, "操舵方式"), (640, "ゴールを直接指定"), (1020, "経由点の間隔 4 m 以下")]:
+        label(d, (x, 352), text, 25, PALE, True, "mm")
+    for y, name, title in [(437, "expert", "従来制御"), (536, "MLP", "模倣学習  /  MLP")]:
+        d.line((65, y-49, 1215, y-49), "#435668", 2)
+        label(d, (248, y), title, 27, bold=True, anchor="mm")
+        for x, mode in [(640, "direct"), (1020, "split")]:
+            r = summary[f"{name}_{mode}"]
+            label(d, (x, y), f"{r['success']} / {r['trials']}", 38,
+                  MINT if mode == "split" else "white", True, "mm")
+    label(d, (65, 644), "MLP の重みは共通です。経路上の目標点の間隔だけを変えました。", 25, MINT, True)
+    return page
+
+
+def export(trials, folder=Path("outputs"), *, pilot):
+    cases = scenarios.aisle_cases()
+    replays, rows = {}, []
+    for case in cases:
+        results, _ = evaluate.run(case, pilot, replays if case == cases[-1] else None)
+        rows.extend(results)
+    if len(replays) != 2:
+        raise RuntimeError("Incomplete 15 m comparison")
+
     folder.mkdir(exist_ok=True)
     path = folder / "demo.mp4"
     writer = ffmpeg.write_frames(str(path), SIZE, fps=FPS, codec="libx264",
@@ -109,7 +202,7 @@ def export(trials, folder=Path("outputs")):
 
     def hold(frame, seconds):
         raw = frame.tobytes()
-        for _ in range(seconds * FPS):
+        for _ in range(round(seconds * FPS)):
             writer.send(raw)
 
     try:
@@ -127,24 +220,23 @@ def export(trials, folder=Path("outputs")):
                     if i == 0:
                         if n == 1:
                             hold(card(frame, "手書きで行き先を指定", [
-                                "2 桁の番号で 8 区画から選択", "毎回、棚をランダムに配置", "走行シーンは全て 2 倍速です。"]), 6)
-                            hold(card(frame, "画像から走行指令へ", [
-                                "①  CNN が左右の数字を別々に認識", "②  棚の位置から最短経路を探索",
-                                "③  学習した MLP が台車を操舵", "緑の区画が今回の配送先です。"]), 6)
+                                "CNN が 2 桁の伝票を読み取ります。", "緑は 8 区画から選んだ配送先です。",
+                                "棚の位置から最短経路を探索します。", "走行シーンは全て 2 倍速です。"]), 6)
                             hold(card(frame, "模倣学習で操舵", [
-                                "従来制御の走行例から学習", "次の目標までの距離と方向を入力",
-                                "前進速度と旋回速度を毎秒 100 回", "予測し、左右の車輪に伝えます。"]), 7)
-                        hold(frame, 2)
+                                "従来制御の走行例から学んだ MLP が", "次の経由点までの距離と方向から",
+                                "前進速度と旋回速度を毎秒 100 回", "予測します。経由点の間隔は 4 m 以下。"]), 7)
+                        hold(frame, .75)
                     if i == len(states)//2:
                         frame.save(folder / f"run{n}_mid.png")
                     writer.send(frame.tobytes())
                 frame.save(folder / f"run{n}.png")
+                hold(frame, 1)
+        for i, frame in enumerate(comparison_frames(replays)):
+            if i == 0:
                 hold(frame, 2)
-        hold(card(frame, "配送結果", [
-            f"{len(trials)} 回の走行で全て指定区画に到着",
-            "保管棚との接触は 0 回",
-            f"中心からの最大距離  {max(t['error'] for t in trials)*100:.1f} cm",
-            "棚の配置を毎回変えて検証"]), 5)
+            writer.send(frame.tobytes())
+        hold(frame, 2)
+        hold(result_card(trials, evaluate.summarize(rows)), 8)
     finally:
         writer.close()
     return path

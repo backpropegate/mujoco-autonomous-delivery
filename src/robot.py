@@ -19,6 +19,7 @@ BAYS = {code: ((i - 3.5) * .84, 1.92)
         for i, code in enumerate((11, 12, 13, 14, 21, 22, 23, 24))}
 # Cart swept radius ~0.33 m, plus turning and waypoint tolerance.
 CLEARANCE = .48
+MAX_SEGMENT = 4.0  # metres between targets on the planned polyline
 
 
 def random_shelves(seed):
@@ -76,6 +77,22 @@ def plan(boxes, start, goal):
     return []
 
 
+def waypoints(start, path, max_segment=MAX_SEGMENT):
+    """Subdivide each clear edge equally, preserving all corners and the final goal."""
+    if max_segment is None:
+        return path
+    if not math.isfinite(max_segment) or max_segment <= 0:
+        raise ValueError("Waypoint spacing must be positive and finite")
+    targets = []
+    for end in path:
+        count = math.ceil(math.dist(start, end) / max_segment)
+        for i in range(1, count):
+            targets.append(tuple(a + (b-a)*i/count for a, b in zip(start, end)))
+        targets.append(end)
+        start = end
+    return targets
+
+
 def add_shelf(world, number, x, y, w, h):
     """One solid collider per rack. The trim and boxes are visual details."""
     rack = ET.SubElement(world, "body", pos=f"{x} {y} 0")
@@ -97,12 +114,12 @@ def add_shelf(world, number, x, y, w, h):
             paint(f"{cx} {cy} .532", f".034 {h/rows-.05} .002", ".91 .84 .69 1")
 
 
-def warehouse(boxes, code):
-    if code not in BAYS:
+def warehouse(boxes, code, *, bays=BAYS):
+    if code not in bays:
         raise ValueError(f"No dock for {code}. Stop and check the label.")
     scene = ET.parse(Path(__file__).with_name("robot.xml"))
     world = scene.find("worldbody")
-    for n, (x, y) in BAYS.items():
+    for n, (x, y) in bays.items():
         color = ".02 .68 .59 1" if n == code else ".46 .55 .63 1"
         ET.SubElement(world, "geom", {"class": "paint", "name": f"dock{n}",
                       "pos": f"{x} {y} .002", "size": ".37 .37 .002", "rgba": color})
@@ -124,15 +141,28 @@ def wheels(v, omega):
     return np.array([v - .24 * omega, v + .24 * omega]) / .1
 
 
-def drive(boxes, code, start_x=0.0, *, policy):
+class ShelfCollision(RuntimeError):
+    """Keep the final contact pose for replay without treating a collision as success."""
+
+    def __init__(self, model, states, data):
+        super().__init__("Shelf collision")
+        self.model = model
+        self.states = np.array([*states, data.qpos.copy()])
+        self.seconds = data.time
+
+
+def drive(boxes, code, start_x=0.0, *, policy, max_segment=MAX_SEGMENT,
+          bays=BAYS, start_y=None, yaw_deg=0.):
     """Call the supplied steering policy at 100 Hz and log poses/commands at 10 Hz."""
-    model = warehouse(boxes, code)
-    start = (start_x, float(model.qpos0[1]))
-    targets = plan(boxes, start, BAYS[code])
+    model = warehouse(boxes, code, bays=bays)
+    start = (start_x, float(model.qpos0[1]) if start_y is None else start_y)
+    targets = waypoints(start, plan(boxes, start, bays[code]), max_segment)
     if not targets:
         raise RuntimeError("No safe path to destination")
     data = mj.MjData(model)
-    data.qpos[0] = start_x
+    data.qpos[:2] = start
+    angle = math.radians(yaw_deg)/2
+    data.qpos[3:7] = [math.cos(angle), 0, 0, math.sin(angle)]
     mj.mj_forward(model, data)
     cart = data.body("cart")
     obstacles = {model.geom(f"shelf{i}").id for i in range(len(boxes))}
@@ -158,7 +188,7 @@ def drive(boxes, code, start_x=0.0, *, policy):
                 break
         mj.mj_step(model, data)
         if data.ncon and not obstacles.isdisjoint(data.contact.geom.flat):
-            raise RuntimeError("Shelf collision")
+            raise ShelfCollision(model, states, data)
     else:
         raise RuntimeError(f"Timeout at {cart.xpos}, phase {phase}")
     distance = float(np.linalg.norm(states[-1][:2] - targets[-1]))
