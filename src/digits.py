@@ -41,3 +41,11 @@ def predict(session, image):
     x = image.astype(np.float32).reshape(1, 1, 28, 28) / 255
     scores = session.run(None, {session.get_inputs()[0].name: x})[0].reshape(10)
     return int(scores.argmax())
+
+
+def address(session, image):
+    """Read a 28×56 label with one MNIST cell per digit, tens first."""
+    if image.shape != (28, 56):
+        raise ValueError("Expected two side-by-side 28×28 digit cells")
+    left, right = np.hsplit(image, 2)
+    return 10 * predict(session, left) + predict(session, right)

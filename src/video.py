@@ -1,11 +1,13 @@
-"""Render recorded MuJoCo poses at 1x with a Japanese instrument panel."""
+"""Render recorded MuJoCo poses at 2x with a Japanese instrument panel."""
 from functools import lru_cache
 from pathlib import Path
 
 import imageio_ffmpeg as ffmpeg
 from PIL import Image, ImageDraw, ImageFont
 
-from .robot import FPS, TITLES, mj, np
+from .robot import BAYS, SAMPLE_HZ, mj, np
+
+FPS = 2 * SAMPLE_HZ
 
 INK, MINT, PALE = "#102436", "#56edd1", "#b5cbd7"
 SIZE = (1280, 720)
@@ -34,22 +36,23 @@ def project(point, data, model):
     return round(448 - focal * x / z), round(400 + focal * y / z)
 
 
-def panel(trial, number):
+def panel(trial, number, total):
     frame = Image.new("RGB", SIZE, INK)
     draw = ImageDraw.Draw(frame)
     label(draw, (35, 38), "自律配送ロボット", 32, bold=True)
-    label(draw, (345, 40), "MUJOCO    /    1×", 20, PALE)
-    label(draw, (936, 38), f"RUN   0{number}    /    03", 23, MINT, True)
+    label(draw, (342, 38), "MUJOCO", 20, PALE)
+    draw.rounded_rectangle((650, 15, 870, 65), 12, fill="#ffd27a")
+    label(draw, (760, 38), "2×  /  2倍速再生", 23, INK, True, "mm")
+    label(draw, (936, 38), f"RUN   {number:02}    /    {total:02}", 23, MINT, True)
     label(draw, (936, 116), "手書きの宛先", 24, bold=True)
-    label(draw, (936, 159), f"MNIST   /   test #{trial['index']}", 18, PALE)
-    tile = Image.fromarray(trial["image"]).resize((140, 140), Image.Resampling.NEAREST)
-    frame.paste(tile, (936, 197))
-    label(draw, (1094, 259), "→", 36, MINT)
-    label(draw, (1192, 215), "CNN 予測", 18, PALE, anchor="mm")
-    label(draw, (1192, 277), str(trial["digit"]), 78, MINT, True, "mm")
-    draw.line((936, 379, 1240, 379), fill="#435668", width=2)
-    label(draw, (936, 426), f"配送先   {trial['digit']} 番", 36, bold=True)
-    label(draw, (936, 486), TITLES[trial["layout"]], 22, PALE)
+    a, b = trial["indices"]
+    label(draw, (936, 159), f"MNIST   /   #{a}  +  #{b}", 18, PALE)
+    tile = Image.fromarray(trial["image"]).resize((280, 140), Image.Resampling.NEAREST)
+    frame.paste(tile, (948, 190))
+    label(draw, (936, 386), "CNN 予測", 21, PALE)
+    label(draw, (1228, 381), f"{trial['code']} 番", 45, MINT, True, "rm")
+    draw.line((936, 432, 1240, 432), fill="#435668", width=2)
+    label(draw, (936, 482), f"棚 {trial['count']} 台    /    SEED {trial['seed']}", 22, PALE)
     return frame
 
 
@@ -60,9 +63,9 @@ def render(model, data, renderer, base, pose, trail, seconds, status):
     frame = base.copy()
     frame.paste(Image.fromarray(renderer.render()), (0, 80))
     draw = ImageDraw.Draw(frame)
-    for n in (1, 2, 3):
+    for n in BAYS:
         x, y = project(model.geom(f"dock{n}").pos, data, model)
-        label(draw, (x, y - 71), f"{n} 番", 27, INK, True, "mm")
+        label(draw, (x, y - 62), str(n), 27, INK, True, "mm")
     trail.append(project(pose, data, model))
     # End the trace behind the cart, keeping the parcel visible.
     visible = [p for p in trail if (p[0]-trail[-1][0])**2 + (p[1]-trail[-1][1])**2 > 39**2]
@@ -70,7 +73,7 @@ def render(model, data, renderer, base, pose, trail, seconds, status):
         draw.line(visible, "#00645e", 6, joint="curve")
     draw.rounded_rectangle((936, 545, 1240, 619), 12, fill=MINT)
     label(draw, (1088, 579), status, 29, INK, True, "mm")
-    label(draw, (936, 662), f"走行時間    {seconds:05.2f} 秒", 23)
+    label(draw, (936, 662), f"シミュレーション  {seconds:04.1f} 秒", 20)
     return frame
 
 
@@ -102,19 +105,19 @@ def export(trials, folder=Path("outputs")):
             model = trial["model"]
             data = mj.MjData(model)
             with mj.Renderer(model, 640, 896) as renderer:
-                base = panel(trial, n)
+                base = panel(trial, n, len(trials))
                 trail = []
                 states = trial["states"]
                 for i, pose in enumerate(states):
                     status = "到着" if i == len(states)-1 else ("出発準備" if i == 0 else "走行中")
-                    frame = render(model, data, renderer, base, pose, trail, i / FPS, status)
+                    frame = render(model, data, renderer, base, pose, trail, i / SAMPLE_HZ, status)
                     if i == 0:
                         if n == 1:
                             hold(card(frame, "手書きで行き先を指定", [
-                                "数字を読み取る自律配送ロボット", "荷物を載せた二輪台車が", "3 種類の倉庫を走ります。"]), 6)
+                                "2 桁の番号で 8 区画から選択", "毎回、棚をランダムに配置", "走行シーンは全て 2 倍速です。"]), 6)
                             hold(card(frame, "画像から走行指令へ", [
-                                "①  学習済み CNN で数字を認識", "②  予測番号から配送先を選択",
-                                "③  左右の車輪を別々に制御", "緑の区画が今回の配送先です。"]), 6)
+                                "①  CNN が左右の数字を別々に認識", "②  棚の位置から最短経路を探索",
+                                "③  左右の車輪で経路をたどる", "緑の区画が今回の配送先です。"]), 6)
                         hold(frame, 2)
                     if i == len(states)//2:
                         frame.save(folder / f"run{n}_mid.png")
@@ -122,10 +125,10 @@ def export(trials, folder=Path("outputs")):
                 frame.save(folder / f"run{n}.png")
                 hold(frame, 2)
         hold(card(frame, "配送結果", [
-                f"{len(trials)} 回の走行で全て指定区画に到着",
-                "保管棚との接触は 0 回",
-                f"中心からの最大距離  {max(t['error'] for t in trials)*100:.1f} cm",
-                "棚の配置を毎回変えて検証"]), 5)
+            f"{len(trials)} 回の走行で全て指定区画に到着",
+            "保管棚との接触は 0 回",
+            f"中心からの最大距離  {max(t['error'] for t in trials)*100:.1f} cm",
+            "棚の配置を毎回変えて検証"]), 5)
     finally:
         writer.close()
     return path

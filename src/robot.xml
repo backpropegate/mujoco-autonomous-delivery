@@ -23,9 +23,6 @@
     <light pos="-3 -4 7" dir=".35 .45 -1" diffuse=".45 .43 .40"/>
     <geom type="plane" size="0 0 .1" material="floor" friction=".002 .0001 .0001"/>
     <!-- Stationary shelves are added by warehouse() before compilation. -->
-    <geom class="paint" name="dock1" pos="-2 1.72 .002" size=".55 .49 .002"/>
-    <geom class="paint" name="dock2" pos="0 1.72 .002" size=".55 .49 .002"/>
-    <geom class="paint" name="dock3" pos="2 1.72 .002" size=".55 .49 .002"/>
     <body name="cart" pos="0 -1.98 .105">
       <freejoint/>
       <geom size=".21 .255 .07" pos="0 0 .045" mass="2" rgba=".03 .16 .28 1"/>
